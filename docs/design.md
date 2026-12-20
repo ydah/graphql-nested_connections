@@ -431,3 +431,37 @@ end
 ```
 
 スパイクのカーソルには、まだ親のキーと版の文字列を入れていない。本設計では §8 の形にする。
+
+## 付録 B：v0.2 に向けて確かめたこと（2026-12-20）
+
+作業手順書の手順 7 のうち、手元で確かめられたものを記録する。
+
+### has_many :through と補助列 `__nc_owner`
+
+`Post has_many :tags, through: :taggings` の形で、親のキーを中間テーブルから補助列として返すウィンドウ関数版を、SQLite（sqlite3 gem 2.10.2）と PostgreSQL 14.25 で動かした。
+
+```sql
+SELECT tags.* FROM (
+  SELECT tags.*, taggings.post_id AS __nc_owner,
+         ROW_NUMBER() OVER (PARTITION BY taggings.post_id ORDER BY tags.name DESC, tags.id DESC) AS __nc_rn
+  FROM tags INNER JOIN taggings ON taggings.tag_id = tags.id
+  WHERE taggings.post_id IN (:parent_ids)
+) AS tags
+WHERE __nc_rn <= :limit_plus_one
+ORDER BY __nc_owner, __nc_rn
+```
+
+`select_all` の結果から `__nc_owner` で親に振り分け、`__nc_owner` と `__nc_rn` を除いてから `instantiate` した。両方の DB で、結果は親ごとに `post.tags.order(...).limit(n)` で取ったものと一致し、補助列はレコードの属性に残らなかった。複数の親に属するタグは、親ごとに別のレコードとして返った。v0.1 の `Loader.load_page` は `__nc_rn` を同じ方法で除いているので、`__nc_owner` を足せば同じ処理で扱える。
+
+### last / before の設計案
+
+v0.1 の部品をそのまま使う案である。未実装で、スパイクもしていない。
+
+- before のカーソルは after と同じ形式で、キーセットの条件の向きだけを逆にする（降順の列なら `>`）
+- ページの SQL は ROW_NUMBER の ORDER BY の向きをすべて逆にして `last + 1` 件取り、Ruby 側で並びを戻す
+- hasPreviousPage は余った 1 件の有無で、hasNextPage は before の有無で決める（§9 の after の規則を裏返したもの）
+- first と last を同時に指定したときは、graphql-ruby の connection と同じく first で切ってから last で切る。この場合は SQL で first + 1 件取り、Ruby 側で末尾の last 件を返す
+
+### 確かめられなかったこと
+
+- MySQL の LATERAL 版の構文（§7.2）。手元に MySQL がなく、Docker のイメージも取得できなかった。CI の行列で確かめる
