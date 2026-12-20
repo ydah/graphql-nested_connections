@@ -2,7 +2,7 @@
 
 require_relative "nested_connections/version"
 
-module Graphql
+module GraphQL
   module NestedConnections
     class Error < StandardError; end
     # Your code goes here...

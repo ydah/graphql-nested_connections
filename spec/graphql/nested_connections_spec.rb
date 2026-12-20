@@ -1,11 +1,7 @@
 # frozen_string_literal: true
 
-RSpec.describe Graphql::NestedConnections do
+RSpec.describe GraphQL::NestedConnections do
   it "has a version number" do
-    expect(Graphql::NestedConnections::VERSION).not_to be nil
-  end
-
-  it "does something useful" do
-    expect(false).to eq(true)
+    expect(GraphQL::NestedConnections::VERSION).not_to be_nil
   end
 end

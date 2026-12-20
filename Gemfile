@@ -11,3 +11,7 @@ gem "rake", ">= 13.0"
 gem "rspec"
 
 gem "rubocop"
+
+gem "mysql2", ">= 0.5"
+gem "pg", ">= 1.6"
+gem "sqlite3", ">= 2.1"
