@@ -1,10 +1,35 @@
 # frozen_string_literal: true
 
+require "json"
+require "active_record"
+require "graphql"
 require_relative "nested_connections/version"
 
 module GraphQL
   module NestedConnections
     class Error < StandardError; end
-    # Your code goes here...
+    class ConfigurationError < Error; end
+
+    EVENT = "load.graphql_nested_connections"
+
+    autoload :Config, "graphql/nested_connections/config"
+    autoload :CursorCodec, "graphql/nested_connections/cursor_codec"
+    autoload :DSL, "graphql/nested_connections/dsl"
+    autoload :Loader, "graphql/nested_connections/loader"
+    autoload :Planner, "graphql/nested_connections/planner"
+    autoload :PreloadedConnection, "graphql/nested_connections/preloaded_connection"
+    autoload :Query, "graphql/nested_connections/query"
+    autoload :Source, "graphql/nested_connections/source"
+
+    # Checks every nested_connection and top_n field reachable from the schema, so a misconfiguration fails at boot
+    # or in a test instead of on the first request.
+    def self.verify!(schema)
+      fields = schema.types.each_value.flat_map { |type| type.kind.fields? ? type.fields.values : [] }
+      configs = fields.filter_map do |field|
+        field.owner.respond_to?(:nested_connection_configs) && field.owner.nested_connection_configs[field.original_name]
+      end
+      configs.uniq.each { |config| config.verify!(schema) }
+      true
+    end
   end
 end

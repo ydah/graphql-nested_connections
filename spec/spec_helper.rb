@@ -2,6 +2,16 @@
 
 require "graphql/nested_connections"
 
+DB_CONFIGS = {
+  "sqlite3" => { adapter: "sqlite3", database: ":memory:" },
+  "postgresql" => { adapter: "postgresql", database: "nested_connections_test" },
+  "mysql" => { adapter: "mysql2", host: ENV.fetch("MYSQL_HOST", "127.0.0.1"),
+               username: "root", database: "nested_connections_test" }
+}.freeze
+ActiveRecord::Base.establish_connection(DB_CONFIGS.fetch(ENV.fetch("DB", "sqlite3")))
+
+Dir[File.join(__dir__, "support/**/*.rb")].each { |f| require f }
+
 RSpec.configure do |config|
   # Enable flags like --only-failures and --next-failure
   config.example_status_persistence_file_path = ".rspec_status"
@@ -11,5 +21,12 @@ RSpec.configure do |config|
 
   config.expect_with :rspec do |c|
     c.syntax = :expect
+  end
+
+  config.around do |example|
+    ActiveRecord::Base.transaction do
+      example.run
+      raise ActiveRecord::Rollback
+    end
   end
 end
