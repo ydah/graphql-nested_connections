@@ -8,3 +8,15 @@ Style/StringLiterals:
 
 Style/StringLiteralsInInterpolation:
   EnforcedStyle: double_quotes
+
+Style/Documentation:
+  Enabled: false
+
+# graphql-ruby's Connection API
+Naming/PredicatePrefix:
+  AllowedMethods:
+    - has_next_page
+    - has_previous_page
+
+Metrics:
+  Enabled: false

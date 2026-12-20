@@ -1,0 +1,118 @@
+# frozen_string_literal: true
+
+RSpec.describe GraphQL::NestedConnections::Config do
+  let(:error) { GraphQL::NestedConnections::ConfigurationError }
+
+  def verify(*, **)
+    GraphQL::NestedConnections.verify!(schema_with(*, **))
+  end
+
+  it "accepts the application schema" do
+    expect { GraphQL::NestedConnections.verify!(AppSchema) }.not_to raise_error
+  end
+
+  it "rejects a missing association" do
+    expect { verify(association: :nope) }.to raise_error(error, /Post.comments: Post has no association :nope/)
+  end
+
+  it "rejects an association that is not has_many" do
+    expect { verify(association: :pinned_comment) }.to raise_error(error, /must be has_many, got has_one/)
+  end
+
+  it "rejects has_many :through" do
+    expect { verify(association: :commenters) }.to raise_error(error, /has_many :through/)
+  end
+
+  it "rejects a polymorphic has_many" do
+    expect { verify(association: :attachments) }.to raise_error(error, /polymorphic/)
+  end
+
+  it "rejects a scope that depends on the parent" do
+    expect { verify(association: :titled_comments) }.to raise_error(error, /depends on the parent record/)
+  end
+
+  it "rejects a nullable order column" do
+    expect { verify(order: { edited_at: :desc }) }.to raise_error(error, /comments.edited_at must be NOT NULL/)
+  end
+
+  it "rejects an unknown order column" do
+    expect { verify(order: { nope: :desc }) }.to raise_error(error, /comments.nope does not exist/)
+  end
+
+  it "rejects an unknown order direction" do
+    expect { verify(order: { created_at: :sideways }) }.to raise_error(error, /must be :asc or :desc/)
+  end
+
+  it "rejects an unknown cursor_scope" do
+    expect { verify(cursor_scope: :everywhere) }.to raise_error(error, /cursor_scope must be one of/)
+  end
+
+  it "rejects a connection with no page size anywhere" do
+    expect { verify(max_page_size: nil) }.to raise_error(error, /set max_page_size or default_page_size/)
+  end
+
+  it "accepts a field-level page size when the schema has none" do
+    expect { verify(max_page_size: nil, default_page_size: 3) }.not_to raise_error
+  end
+
+  it "does not ask top_n for a page size" do
+    expect { verify(:latest, [Types::CommentType], association: :comments, limit: 2, max_page_size: nil) }
+      .not_to raise_error
+  end
+
+  it "rejects a type whose model it cannot find" do
+    schema = schema_with
+    schema.query.fields["posts"].type.unwrap.graphql_name("Nothing")
+    expect { GraphQL::NestedConnections.verify!(schema) }.to raise_error(error, /cannot find the ActiveRecord model/)
+  end
+
+  it "uses model: when the type name does not match the model" do
+    schema = schema_with(model: Post)
+    schema.query.fields["posts"].type.unwrap.graphql_name("Article")
+    expect { GraphQL::NestedConnections.verify!(schema) }.not_to raise_error
+  end
+
+  it "appends the primary key to the order, in the direction of the last column" do
+    config = Types::PostType.nested_connection_configs[:clean_comments]
+    expect(config.target(Post).order).to eq([%w[created_at desc], %w[id desc]].map { |c, d| [c, d.to_sym] })
+  end
+
+  it "warns when the child table has no index for the order" do
+    expect { verify(order: { spam: :asc }) }.to output(/index on comments \(post_id, spam, id\)/).to_stderr
+  end
+
+  it "does not warn when the index matches" do
+    expect { verify(order: { created_at: :desc, id: :desc }) }.not_to output.to_stderr
+  end
+
+  context "when the problem only shows on the first resolution" do
+    before { Post.create!(title: "a") }
+
+    it "raises ConfigurationError from the query" do
+      schema = schema_with(association: :pinned_comment)
+      expect { schema.execute_next("{ posts { comments { edges { cursor } } } }") }.to raise_error(error)
+      expect { schema.execute("{ posts { comments { edges { cursor } } } }") }.to raise_error(error)
+    end
+
+    it "rejects parents that are not ActiveRecord records" do
+      config = Types::PostType.nested_connection_configs[:comments]
+      plan = GraphQL::NestedConnections::Planner::Plan.new(first: 1, after: nil, total_count: false)
+      expect { GraphQL::NestedConnections::Loader.call(config, [Struct.new(:id).new(1)], nil, plan) }
+        .to raise_error(error, /parents must be ActiveRecord records/)
+    end
+
+    it "rejects scope_items that does not return a relation" do
+      node_type = Class.new(Types::CommentType) do
+        graphql_name "ArrayComment"
+        def self.scope_items(items, _context) = items.to_a
+      end
+      connection = Class.new(GraphQL::Types::Relay::BaseConnection) do
+        graphql_name "ArrayCommentConnection"
+        edge_type(node_type.edge_type)
+      end
+      schema = schema_with(:comments, connection)
+      expect { schema.execute_next("{ posts { comments { edges { cursor } } } }") }
+        .to raise_error(error, /ArrayComment.scope_items must return an ActiveRecord::Relation/)
+    end
+  end
+end
