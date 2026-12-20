@@ -36,7 +36,7 @@ module GraphQL
 
       def verify!(schema)
         target = target(model_class)
-        verify_page_size!(schema) unless limit
+        Planner.page_size(field, nil, schema) unless limit
         warn_missing_index(target)
       end
 
@@ -82,12 +82,6 @@ module GraphQL
           error!("order column #{klass.table_name}.#{column} must be NOT NULL") if definition.null
         end
         columns.to_a
-      end
-
-      def verify_page_size!(schema)
-        max = field.has_max_page_size? ? field.max_page_size : schema.default_max_page_size
-        default = field.has_default_page_size? ? field.default_page_size : schema.default_page_size
-        error!("set max_page_size or default_page_size on the field or the schema") if max.nil? && default.nil?
       end
 
       def warn_missing_index(target)
