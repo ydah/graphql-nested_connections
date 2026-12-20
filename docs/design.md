@@ -231,7 +231,22 @@ CROSS JOIN LATERAL (
 ORDER BY parent.ord
 ```
 
-上の SQL は PostgreSQL 版である。MySQL では `unnest` の代わりに `JSON_TABLE` か `VALUES` の派生表で親の ID を並べる。MySQL 版の構文は CI で検証してから確定する【要確認】。
+上の SQL は PostgreSQL 版である。MySQL では `unnest` の代わりに `JSON_TABLE` で親の ID を並べる。MySQL 8.4 で、次の形が親ごとに LIMIT 件を返し、親の並び順も保つことを確かめた（2026-12-20）。実行計画では、親ごとに索引で子を引いていた（Covering index lookup）。
+
+```sql
+SELECT c.*, parent.id AS __nc_owner
+FROM JSON_TABLE(:parent_ids_json, '$[*]' COLUMNS (ord FOR ORDINALITY, id BIGINT PATH '$')) AS parent
+CROSS JOIN LATERAL (
+  SELECT comments.* FROM comments
+  WHERE comments.post_id = parent.id
+    AND <スコープとキーセット条件>
+  ORDER BY comments.created_at DESC, comments.id DESC
+  LIMIT :limit_plus_one
+) AS c
+ORDER BY parent.ord, c.created_at DESC, c.id DESC
+```
+
+数行のデータでは、索引の降順を使わずに `Sort ... limit input to 2 row(s) per chunk` が残った。子の多いデータでの実行計画は、v0.2 で LATERAL 版を実装するときにベンチマークで確かめる。
 
 ### 7.3 2 つの戦略の使い分け
 
@@ -301,7 +316,7 @@ json = JSON.dump(["nc1", post_id, "2026-01-01T00:02:00.000000Z", 8])
 cursor = context.schema.cursor_encoder.encode(json, nonce: true)
 ```
 
-時刻の値は、列の精度を落とさないように、列の型の `serialize` で変換してから文字列にする。スパイク（SQLite）では、マイクロ秒までの値を入れたカーソルで次のページを正しく取れた。PostgreSQL と MySQL では CI で確かめる。MySQL の datetime は精度の既定が秒単位なので、列の型で変換せずに文字列にすると、比較の結果がずれる。
+時刻の値は、列の精度を落とさないように、列の型の `serialize` で変換してから文字列にする。スパイク（SQLite）では、マイクロ秒までの値を入れたカーソルで次のページを正しく取れた。PostgreSQL 14 と MySQL 8.4 でも、マイクロ秒の値（`2026-01-01 00:02:00.123456`）がキーセット条件にそのまま入り、次のページを正しく取れることをテストで確かめた。MySQL の datetime は精度の既定が秒単位なので、列の型で変換せずに文字列にすると、比較の結果がずれる。
 
 スパイクで見たとおり、同じ `after` の条件を全部の親に適用すると、ほかの親のカーソル位置で切った結果になる。Relay の connection では、ネストした一覧の続きを取るときは `node(id:)` などで親を 1 件に絞って取るのが普通である。そこで既定（`cursor_scope: :parent`）では、カーソルの親のキーと一致する親にだけキーセット条件を適用し、一致しない親には `GraphQL::ExecutionError` を返す。`resolve_batch:` は親ごとの値として ExecutionError を返せるので、エラーは該当する親の位置にだけ出る。親を区別せずに適用する挙動が欲しい場合のために、`cursor_scope: :global` も用意する。
 
