@@ -19,8 +19,8 @@ RSpec.describe GraphQL::NestedConnections::CursorCodec do
 
   it "uses the schema's cursor_encoder" do
     reversing = Module.new do
-      def self.encode(string, nonce: false) = string.reverse
-      def self.decode(string, nonce: false) = string.reverse
+      def self.encode(string, nonce: false) = nonce && string.reverse
+      def self.decode(string, nonce: false) = nonce && string.reverse
     end
     schema = Class.new(AppSchema) { cursor_encoder(reversing) }
     reversed_context = GraphQL::Query.new(schema, "{ __typename }").context

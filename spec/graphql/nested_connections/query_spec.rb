@@ -18,7 +18,7 @@ RSpec.describe GraphQL::NestedConnections::Query do
       GraphQL::NestedConnections::Loader.call(config, parents, context, plan)
       GraphQL::NestedConnections::Loader.call(config, parents, context, plan(after: cursor, total_count: false))
     end
-    path = File.join(__dir__, "../../fixtures/sql/#{ENV.fetch('DB', 'sqlite3')}.sql")
+    path = File.join(__dir__, "../../fixtures/sql/#{ENV.fetch("DB", "sqlite3")}.sql")
     File.write(path, "#{sqls.join("\n")}\n") if ENV["UPDATE_SQL_FIXTURES"]
     skip "no recorded SQL for this database; record it with UPDATE_SQL_FIXTURES=1" unless File.exist?(path)
     expect(sqls).to eq(File.readlines(path, chomp: true))
