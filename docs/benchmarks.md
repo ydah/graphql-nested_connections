@@ -1,0 +1,240 @@
+# ベンチマーク：ネストした connection の読み込み方
+
+設計書 §16「PostgreSQL での既定の戦略」を決めるために、作業手順書の手順 5 に沿って測った。`comments(first: 10)` を親 100 件ぶん解決する時間を、次の 3 通りで比べた。
+
+- per-parent：親ごとに `post.comments.order(created_at: :desc, id: :desc).limit(11)` を発行する（SQL 100 本）
+- window：本 Gem の `Loader.call`（ウィンドウ関数の SQL 1 本。totalCount は選択しない）
+- lateral：`unnest(ARRAY[...]) WITH ORDINALITY` と `CROSS JOIN LATERAL (... LIMIT 11)` の生 SQL 1 本を `select_all` して `instantiate` する（v0.2 の候補。Gem には入っていない）
+
+## 結論
+
+PostgreSQL での既定は LATERAL にする（v0.2 で実装）。親 1 件あたりの子が 1,000 件では、window は per-parent とほぼ同じ時間（中央値 121 ms と 118 ms）で、lateral は 7 ms だった。子が 10 万件では、window は中央値 42 秒、lateral は 25 ms だった。子が 10 件では、window と lateral の差は測定のばらつきより小さかった（中央値 8.9 ms と 7.7 ms、範囲はどちらも 5〜29 ms）。
+
+window が遅い理由は実行計画で確かめた。子 10 万件のとき、window は 100 件の親に属する 1,000 万行すべてを索引から読み（`rows=10000000`、`Buffers: read=122850`）、全行に順位を付けてから、9,998,900 行を捨てている。lateral は親ごとに索引の先頭から 11 行だけ読む（`loops=100`、`rows=11`、計 511 バッファ）。読む行数は SQL の形で決まるため、メモリの設定を大きくしても、window が読む行数は変わらない（推測。設定を変えた測定はしていない）。
+
+v0.1 は window だけなので、親 1 件あたりの子が数千件を超える関連では、親ごとの SQL より遅くなりうる。README の「Limitations in 0.1」に書いた。
+
+## 環境と方法
+
+| 項目 | 値 |
+|---|---|
+| マシン | Apple M4 Pro（12 コア：高性能 8、高効率 4）、メモリ 48 GB、macOS 26.3 |
+| PostgreSQL | 14.25（Homebrew）。設定は既定のまま：shared_buffers=128MB、work_mem=4MB、random_page_cost=4、effective_cache_size=4GB、max_parallel_workers_per_gather=2 |
+| Ruby とライブラリ | Ruby 4.0.10、activerecord 8.1.4.1、graphql 2.6.16、pg 1.7.1 |
+| データ | 親 100 件。子は親ごとに 10 件、1,000 件、10 万件の 3 通り（最大 1,000 万行）。`generate_series` で投入し、`created_at` は 1 秒ずつずらした。索引は `(post_id, created_at DESC, id DESC)`。投入後に `VACUUM ANALYZE` |
+| 回数 | 各データで、3 通りを 1 回ずつ交互に実行する組を、ウォームアップ 3 組のあと 30 組。中央値、最小、最大を載せる |
+| 正しさ | 毎回、3 通りが返した子の ID 列を per-parent の結果と比べた。食い違いはすべて 0 件 |
+
+測定中のマシンは別の処理（コンパイルなど）で混んでいた。ロードアベレージは開始時 31.9、終了時 22.3（12 コア）だった。止められなかったので、3 通りを交互に実行して、どれも同じ混み具合で測られるようにした。最小と最大の幅が大きいのはこのためである。手順書の PostgreSQL 16 ではなく、手元の 14 で測った。15 以降の WindowAgg に付く Run Condition は 14 にはない。設計書 §7.3 のとおり、16 でも window は親に属する行をすべて読む（設計書の記述による。16 では測っていない）。
+
+再実行するには、次のコマンドを使う。
+
+```sh
+createdb nested_connections_bench
+bundle exec ruby benchmark/strategies.rb            # 10 1000 100000
+ROUNDS=5 bundle exec ruby benchmark/strategies.rb 10 1000
+```
+
+## 結果
+### 10 children per parent (1000 comments, loaded in 0.1 s)
+| strategy | median ms | min ms | max ms | wrong results |
+|---|---:|---:|---:|---:|
+| per-parent | 79.23 | 39.81 | 257.31 | 0 |
+| window | 8.88 | 4.65 | 23.32 | 0 |
+| lateral | 7.65 | 4.56 | 28.89 | 0 |
+
+<details><summary>EXPLAIN (ANALYZE, BUFFERS): per-parent (one of 100)</summary>
+
+```
+Limit  (cost=13.00..13.02 rows=10 width=27) (actual time=0.080..0.081 rows=10 loops=1)
+  Buffers: shared hit=12
+  ->  Sort  (cost=13.00..13.02 rows=10 width=27) (actual time=0.079..0.080 rows=10 loops=1)
+        Sort Key: created_at DESC, id DESC
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=12
+        ->  Bitmap Heap Scan on comments  (cost=4.35..12.83 rows=10 width=27) (actual time=0.018..0.074 rows=10 loops=1)
+              Recheck Cond: (post_id = 1)
+              Heap Blocks: exact=7
+              Buffers: shared hit=12
+              ->  Bitmap Index Scan on index_comments_on_post_id_and_created_at_and_id  (cost=0.00..4.35 rows=10 width=0) (actual time=0.015..0.015 rows=10 loops=1)
+                    Index Cond: (post_id = 1)
+                    Buffers: shared hit=5
+Planning:
+  Buffers: shared hit=5
+Planning Time: 0.076 ms
+Execution Time: 0.094 ms
+```
+
+</details>
+
+<details><summary>EXPLAIN (ANALYZE, BUFFERS): window</summary>
+
+```
+Incremental Sort  (cost=73.50..120.49 rows=333 width=35) (actual time=1.486..2.376 rows=1000 loops=1)
+  Sort Key: comments.post_id, comments.__nc_rn
+  Presorted Key: comments.post_id
+  Full-sort Groups: 25  Sort Method: quicksort  Average Memory: 28kB  Peak Memory: 28kB
+  Buffers: shared hit=8
+  ->  Subquery Scan on comments  (cost=73.08..108.08 rows=333 width=35) (actual time=1.457..1.958 rows=1000 loops=1)
+        Filter: (comments.__nc_rn <= 11)
+        Buffers: shared hit=8
+        ->  WindowAgg  (cost=73.08..95.58 rows=1000 width=35) (actual time=1.456..1.886 rows=1000 loops=1)
+              Buffers: shared hit=8
+              ->  Sort  (cost=73.08..75.58 rows=1000 width=27) (actual time=1.448..1.487 rows=1000 loops=1)
+                    Sort Key: comments_1.post_id, comments_1.created_at DESC, comments_1.id DESC
+                    Sort Method: quicksort  Memory: 103kB
+                    Buffers: shared hit=8
+                    ->  Seq Scan on comments comments_1  (cost=0.25..23.25 rows=1000 width=27) (actual time=0.011..0.229 rows=1000 loops=1)
+                          Filter: (post_id = ANY ('{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100}'::bigint[]))
+                          Buffers: shared hit=8
+Planning Time: 0.540 ms
+Execution Time: 2.427 ms
+```
+
+</details>
+
+<details><summary>EXPLAIN (ANALYZE, BUFFERS): lateral</summary>
+
+```
+Nested Loop  (cost=13.00..1323.49 rows=1000 width=35) (actual time=0.034..2.482 rows=1000 loops=1)
+  Buffers: shared hit=952
+  ->  Function Scan on unnest parent  (cost=0.00..1.00 rows=100 width=16) (actual time=0.008..0.018 rows=100 loops=1)
+  ->  Limit  (cost=13.00..13.02 rows=10 width=27) (actual time=0.020..0.021 rows=10 loops=100)
+        Buffers: shared hit=952
+        ->  Sort  (cost=13.00..13.02 rows=10 width=27) (actual time=0.020..0.020 rows=10 loops=100)
+              Sort Key: comments.created_at DESC, comments.id DESC
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=952
+              ->  Bitmap Heap Scan on comments  (cost=4.35..12.83 rows=10 width=27) (actual time=0.005..0.010 rows=10 loops=100)
+                    Recheck Cond: (post_id = parent.id)
+                    Heap Blocks: exact=748
+                    Buffers: shared hit=952
+                    ->  Bitmap Index Scan on index_comments_on_post_id_and_created_at_and_id  (cost=0.00..4.35 rows=10 width=0) (actual time=0.002..0.002 rows=10 loops=100)
+                          Index Cond: (post_id = parent.id)
+                          Buffers: shared hit=204
+Planning Time: 0.245 ms
+Execution Time: 2.571 ms
+```
+
+</details>
+
+### 1000 children per parent (100000 comments, loaded in 1.5 s)
+| strategy | median ms | min ms | max ms | wrong results |
+|---|---:|---:|---:|---:|
+| per-parent | 118.23 | 28.87 | 292.35 | 0 |
+| window | 120.75 | 38.33 | 296.47 | 0 |
+| lateral | 6.96 | 3.21 | 48.45 | 0 |
+
+<details><summary>EXPLAIN (ANALYZE, BUFFERS): per-parent (one of 100)</summary>
+
+```
+Limit  (cost=0.42..12.64 rows=11 width=28) (actual time=0.008..0.010 rows=11 loops=1)
+  Buffers: shared hit=4
+  ->  Index Scan using index_comments_on_post_id_and_created_at_and_id on comments  (cost=0.42..1052.37 rows=947 width=28) (actual time=0.008..0.009 rows=11 loops=1)
+        Index Cond: (post_id = 1)
+        Buffers: shared hit=4
+Planning Time: 0.044 ms
+Execution Time: 0.016 ms
+```
+
+</details>
+
+<details><summary>EXPLAIN (ANALYZE, BUFFERS): window</summary>
+
+```
+Sort  (cost=10581.52..10664.86 rows=33333 width=36) (actual time=121.356..121.374 rows=1100 loops=1)
+  Sort Key: comments.post_id, comments.__nc_rn
+  Sort Method: quicksort  Memory: 134kB
+  Buffers: shared hit=1622
+  ->  Subquery Scan on comments  (cost=0.42..8077.44 rows=33333 width=36) (actual time=0.020..120.819 rows=1100 loops=1)
+        Filter: (comments.__nc_rn <= 11)
+        Rows Removed by Filter: 98900
+        Buffers: shared hit=1622
+        ->  WindowAgg  (cost=0.42..6827.44 rows=100000 width=36) (actual time=0.019..109.669 rows=100000 loops=1)
+              Buffers: shared hit=1622
+              ->  Index Scan using index_comments_on_post_id_and_created_at_and_id on comments comments_1  (cost=0.42..4827.44 rows=100000 width=28) (actual time=0.014..35.060 rows=100000 loops=1)
+                    Index Cond: (post_id = ANY ('{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100}'::bigint[]))
+                    Buffers: shared hit=1622
+Planning Time: 0.454 ms
+Execution Time: 121.416 ms
+```
+
+</details>
+
+<details><summary>EXPLAIN (ANALYZE, BUFFERS): lateral</summary>
+
+```
+Nested Loop  (cost=0.42..1260.11 rows=1100 width=36) (actual time=0.012..0.357 rows=1100 loops=1)
+  Buffers: shared hit=410
+  ->  Function Scan on unnest parent  (cost=0.00..1.00 rows=100 width=16) (actual time=0.004..0.007 rows=100 loops=1)
+  ->  Limit  (cost=0.42..12.37 rows=11 width=28) (actual time=0.002..0.003 rows=11 loops=100)
+        Buffers: shared hit=410
+        ->  Index Scan using index_comments_on_post_id_and_created_at_and_id on comments  (cost=0.42..1087.11 rows=1000 width=28) (actual time=0.002..0.003 rows=11 loops=100)
+              Index Cond: (post_id = parent.id)
+              Buffers: shared hit=410
+Planning Time: 0.152 ms
+Execution Time: 0.390 ms
+```
+
+</details>
+
+### 100000 children per parent (10000000 comments, loaded in 226.6 s)
+| strategy | median ms | min ms | max ms | wrong results |
+|---|---:|---:|---:|---:|
+| per-parent | 306.37 | 31.19 | 1401.38 | 0 |
+| window | 42255.14 | 20317.56 | 54147.37 | 0 |
+| lateral | 24.99 | 5.05 | 219.10 | 0 |
+
+<details><summary>EXPLAIN (ANALYZE, BUFFERS): per-parent (one of 100)</summary>
+
+```
+Limit  (cost=0.56..12.49 rows=11 width=30) (actual time=0.019..0.021 rows=11 loops=1)
+  Buffers: shared hit=5
+  ->  Index Scan using index_comments_on_post_id_and_created_at_and_id on comments  (cost=0.56..108095.23 rows=99667 width=30) (actual time=0.018..0.019 rows=11 loops=1)
+        Index Cond: (post_id = 1)
+        Buffers: shared hit=5
+Planning Time: 1.317 ms
+Execution Time: 0.062 ms
+```
+
+</details>
+
+<details><summary>EXPLAIN (ANALYZE, BUFFERS): window</summary>
+
+```
+Incremental Sort  (cost=8043.53..833356.74 rows=2113274 width=38) (actual time=1810.358..33051.118 rows=1100 loops=1)
+  Sort Key: comments.post_id, comments.__nc_rn
+  Presorted Key: comments.post_id
+  Full-sort Groups: 34  Sort Method: quicksort  Average Memory: 27kB  Peak Memory: 27kB
+  Buffers: shared hit=435 read=122850
+  ->  Subquery Scan on comments  (cost=0.56..567312.23 rows=2113274 width=38) (actual time=0.021..33049.667 rows=1100 loops=1)
+        Filter: (comments.__nc_rn <= 11)
+        Rows Removed by Filter: 9998900
+        Buffers: shared hit=435 read=122850
+        ->  WindowAgg  (cost=0.56..488064.44 rows=6339823 width=38) (actual time=0.020..30297.037 rows=10000000 loops=1)
+              Buffers: shared hit=435 read=122850
+              ->  Index Scan using index_comments_on_post_id_and_created_at_and_id on comments comments_1  (cost=0.56..361267.98 rows=6339823 width=30) (actual time=0.014..12578.389 rows=10000000 loops=1)
+                    Index Cond: (post_id = ANY ('{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100}'::bigint[]))
+                    Buffers: shared hit=435 read=122850
+Planning Time: 1.234 ms
+Execution Time: 33051.285 ms
+```
+
+</details>
+
+<details><summary>EXPLAIN (ANALYZE, BUFFERS): lateral</summary>
+
+```
+Nested Loop  (cost=0.56..1270.49 rows=1100 width=38) (actual time=0.034..2.736 rows=1100 loops=1)
+  Buffers: shared hit=254 read=257
+  ->  Function Scan on unnest parent  (cost=0.00..1.00 rows=100 width=16) (actual time=0.004..0.020 rows=100 loops=1)
+  ->  Limit  (cost=0.56..12.47 rows=11 width=30) (actual time=0.018..0.025 rows=11 loops=100)
+        Buffers: shared hit=254 read=257
+        ->  Index Scan using index_comments_on_post_id_and_created_at_and_id on comments  (cost=0.56..108319.01 rows=100001 width=30) (actual time=0.017..0.022 rows=11 loops=100)
+              Index Cond: (post_id = parent.id)
+              Buffers: shared hit=254 read=257
+Planning Time: 0.377 ms
+Execution Time: 2.922 ms
+```
+
+</details>
