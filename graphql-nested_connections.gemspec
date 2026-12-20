@@ -5,7 +5,7 @@ require_relative "lib/graphql/nested_connections/version"
 Gem::Specification.new do |spec|
   spec.name = "graphql-nested_connections"
   spec.version = GraphQL::NestedConnections::VERSION
-  spec.authors = ["ydah"]
+  spec.authors = ["Yudai Takada"]
   spec.email = ["t.yudai92@gmail.com"]
 
   spec.summary = "Batch-load nested graphql-ruby connections in two SQL queries, whatever the number of parents."
