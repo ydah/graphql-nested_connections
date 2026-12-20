@@ -116,8 +116,10 @@ MariaDB is not supported.
 - Forward pagination only. `last` and `before` return an error.
 - Direct `has_many` only. `has_many :through` and polymorphic (`as:`) associations raise `ConfigurationError`.
 - Single-column primary keys only.
-- The page query always uses a window function. A `LATERAL` strategy for PostgreSQL and MySQL is planned for 0.2;
-  see [docs/benchmarks.md](docs/benchmarks.md).
+- The page query always uses a window function, which reads every child of the loaded parents before cutting each
+  page. With thousands of children per parent it is no faster than one query per parent, and much slower beyond
+  that: on PostgreSQL 14, 100 parents with 100,000 children each took 42 s against 25 ms for a `LATERAL` join. A
+  `LATERAL` strategy is planned for 0.2; see [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Development
 
