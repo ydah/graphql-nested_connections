@@ -7,26 +7,31 @@ module GraphQL
     class Config
       CURSOR_SCOPES = %i[parent global].freeze
       DIRECTIONS = %i[asc desc].freeze
+      STRATEGIES = %i[auto window lateral union].freeze
 
       attr_reader :field, :association, :order, :model, :cursor_scope, :max_parents_per_query, :limit
 
-      def initialize(field:, association:, order:, model:, cursor_scope:, max_parents_per_query:, limit: nil)
+      def initialize(field:, association:, order:, model:, cursor_scope:, max_parents_per_query:, strategy: :auto,
+                     limit: nil)
         @field = field
+        error!("strategy must be one of #{STRATEGIES}") unless STRATEGIES.include?(strategy)
         error!("cursor_scope must be one of #{CURSOR_SCOPES}") unless CURSOR_SCOPES.include?(cursor_scope)
         @association = association
         @order = order.to_h { |column, direction| [column.to_s, normalize_direction(direction)] }
         @model = model
         @cursor_scope = cursor_scope
         @max_parents_per_query = max_parents_per_query
+        @strategy = strategy
         @limit = limit
         @targets = {}
       end
 
-      def strategy = :window
-
       def target(parent_class)
         @targets[parent_class] ||= build_target(parent_class)
       end
+
+      # :window, :lateral or :union.
+      def strategy(target) = @strategy == :auto ? target.best_strategy : @strategy
 
       def verify!(schema)
         target = target(model_class)
@@ -54,7 +59,10 @@ module GraphQL
         reflection = parent_class.reflect_on_association(association)
         error!("#{parent_class.name} has no association #{association.inspect}") unless reflection
         verify_reflection!(reflection)
-        Target.new(parent_class, reflection, full_order(reflection.klass))
+        target = Target.new(parent_class, reflection, full_order(reflection.klass))
+        obstacle = target.obstacle(@strategy)
+        error!("strategy: #{@strategy.inspect} #{obstacle}") if obstacle
+        target
       end
 
       def verify_reflection!(reflection)
@@ -96,14 +104,10 @@ module GraphQL
 
       def warn_missing_index(target)
         model, keys, order = target.wanted_index
-        return if model.nil? || indexes(model).any? { |columns| covers?(columns, keys, order) }
+        return if model.nil? || target.indexes.any? { |columns| covers?(columns, keys, order) }
 
         warn "graphql-nested_connections: #{field.path} would page faster with an index on " \
              "#{model.table_name} (#{[*keys, *order].join(", ")})"
-      end
-
-      def indexes(model)
-        model.with_connection { |connection| connection.indexes(model.table_name) }.map { |i| Array(i.columns) }
       end
 
       # The keys are compared for equality, so their order does not matter.

@@ -65,10 +65,15 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
       "nodes" => connection.nodes.map { |record| { "id" => record.id.to_s } } }
   end
 
-  orders.each do |association, order|
-    it "matches for #{association} in 200 random cases (seed #{seed})" do
+  cases = orders.keys.product([:window])
+  cases += %i[comments clean_comments notes].product(STRATEGIES.drop(1))
+  cases << %i[tags union] if STRATEGIES.include?(:union)
+
+  cases.each do |association, strategy|
+    it "matches for #{association} with #{strategy} in 200 random cases (seed #{seed})" do
       schema = schema_with(:comments, Types::RecordConnection,
-                           association: association, max_page_size: 10, order: order)
+                           association: association, max_page_size: 10, order: orders[association],
+                           strategy: strategy)
       target = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments].target(Post)
       context = GraphQL::Query.new(schema, "{ __typename }").context
       sql_order = target.order.to_h

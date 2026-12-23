@@ -18,13 +18,12 @@ module GraphQL
         mismatched = ->(key) { owners.any? { |owner| owner != key } }
         slices = keys.compact.reject(&mismatched).uniq.each_slice(config.max_parents_per_query).to_a
         base = base_relation(config, target, context)
-        payload = { field: config.field.path, parents: parents.size, strategy: config.strategy,
-                    count_query: plan.total_count }
+        strategy = config.strategy(target)
+        payload = { field: config.field.path, parents: parents.size, strategy: strategy, count_query: plan.total_count }
 
         ActiveSupport::Notifications.instrument(EVENT, payload) do
-          pages = slices.map { |ids| target.for_parents(base, ids) }
-                        .map { |relation| load_page(Query.page(relation, target, plan, after, before), target) }
-                        .reduce({}, :merge)
+          pages = slices.map { |ids| Query.page(strategy, base, target, plan, after, before, ids) }
+                        .map { |page| load_page(page, target) }.reduce({}, :merge)
           preload(pages.values.flatten, base)
           payload[:rows] = pages.sum { |_, records| records.size }
           counts = lazy_counts(base, target, slices)

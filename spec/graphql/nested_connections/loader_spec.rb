@@ -58,6 +58,7 @@ RSpec.describe GraphQL::NestedConnections::Loader do
     ActiveSupport::Notifications.subscribed(callback, GraphQL::NestedConnections::EVENT) do
       load(posts, total_count: true)
     end
-    expect(events).to eq([{ field: "Post.comments", parents: 3, rows: 4, strategy: :window, count_query: true }])
+    expect(events).to eq([{ field: "Post.comments", parents: 3, rows: 4, strategy: STRATEGIES.last,
+                            count_query: true }])
   end
 end

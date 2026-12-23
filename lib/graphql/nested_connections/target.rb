@@ -47,14 +47,51 @@ module GraphQL
         relation.joins(klass.arel_table.join(pairs).on(on).join_sources)
       end
 
+      # The parents' keys as a query, for LATERAL to join the children to.
+      def parents(keys)
+        @parent_class.unscoped.where(@parent_key => keys)
+                     .select(@parent_class.arel_table[@parent_key].as(OWNER)).distinct
+      end
+
+      # A LIMIT per parent where it can stop early, that is, where an index leads to a parent's children. Without one it
+      # would scan the whole child table once per parent. Through a join it has to read all of a parent's children
+      # anyway.
+      def best_strategy
+        @best_strategy ||= begin
+          indexed = !through? && indexes.any? { |columns| holder_keys.include?(columns.first) }
+          (%i[lateral union].find { |strategy| obstacle(strategy).nil? } if indexed) || :window
+        end
+      end
+
+      # Why the strategy cannot work here, or nil.
+      def obstacle(strategy)
+        adapter = klass.with_connection(&:adapter_name)
+        case strategy
+        when :union then "needs PostgreSQL or MySQL" unless adapter.match?(/postg|mysql|trilogy/i)
+        when :lateral
+          if !adapter.match?(/postg/i) then "needs PostgreSQL"
+          elsif through? then "cannot go through another association"
+          elsif @parent_class.connection_specification_name != klass.connection_specification_name
+            "needs the parents and the children in one database"
+          end
+        end
+      end
+
+      def indexes
+        model = @holder.klass
+        model.with_connection { |connection| connection.indexes(model.table_name) }.map { |i| Array(i.columns) }
+      end
+
       # [model, columns] of the index the queries want.
       def wanted_index
         return if @owner_key == @holder.klass.primary_key
 
-        [@holder.klass, [@holder.type, @owner_key].compact, through? ? [] : order.map(&:first)]
+        [@holder.klass, holder_keys, through? ? [] : order.map(&:first)]
       end
 
       private
+
+      def holder_keys = [@holder.type, @owner_key].compact
 
       # DISTINCT, because two rows of the through table may link the same parent and child, and a page (and its
       # cursors) must hold a child once.

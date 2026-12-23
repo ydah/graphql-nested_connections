@@ -49,6 +49,24 @@ RSpec.describe GraphQL::NestedConnections::Config do
     expect { verify(cursor_scope: :everywhere) }.to raise_error(error, /cursor_scope must be one of/)
   end
 
+  it "rejects an unknown strategy, and one the database or association cannot use" do
+    expect { verify(strategy: :fastest) }.to raise_error(error, /strategy must be one of/)
+    (%i[lateral union] - STRATEGIES).each do |strategy|
+      expect { verify(strategy: strategy) }.to raise_error(error, /strategy: :#{strategy} needs PostgreSQL/)
+    end
+    STRATEGIES.each { |strategy| expect { verify(strategy: strategy) }.not_to raise_error }
+    next unless STRATEGIES.include?(:lateral)
+
+    expect { verify(association: :tags, order: { name: :asc }, strategy: :lateral) }
+      .to raise_error(error, /cannot go through another association/)
+  end
+
+  it "picks :window when no index leads to a parent's children" do
+    config = schema_with(association: :unindexed).query.fields["posts"].type.unwrap.nested_connection_configs[:comments]
+    Post.has_many :unindexed, class_name: "Comment", foreign_key: :reviewed_post_id
+    expect(config.strategy(config.target(Post))).to eq(:window)
+  end
+
   it "rejects a connection with no page size anywhere" do
     expect { verify(max_page_size: nil) }.to raise_error(error, /set max_page_size or default_page_size/)
   end

@@ -9,11 +9,12 @@ module GraphQL
       end
 
       def nested_connection(name, type, association: name, order: {}, model: nil, cursor_scope: :parent,
-                            max_parents_per_query: 1000, extras: [], **)
+                            max_parents_per_query: 1000, strategy: :auto, extras: [], **)
         batch_method = :"__nc_#{name}"
         field = field(name, type, resolve_batch: batch_method, extras: extras | [:lookahead], scope: false, **)
         config = Config.new(field: field, association: association, order: order, model: model,
-                            cursor_scope: cursor_scope, max_parents_per_query: max_parents_per_query)
+                            cursor_scope: cursor_scope, max_parents_per_query: max_parents_per_query,
+                            strategy: strategy)
         nested_connection_configs[field.original_name] = config
 
         define_singleton_method(batch_method) do |objects, context, lookahead:, **|
@@ -25,11 +26,12 @@ module GraphQL
         field
       end
 
-      def top_n(name, type, limit:, association: name, order: {}, model: nil, max_parents_per_query: 1000, **)
+      def top_n(name, type, limit:, association: name, order: {}, model: nil, max_parents_per_query: 1000,
+                strategy: :auto, **)
         batch_method = :"__nc_#{name}"
         field = field(name, type, resolve_batch: batch_method, scope: false, **)
         config = Config.new(field: field, association: association, order: order, model: model, cursor_scope: :parent,
-                            max_parents_per_query: max_parents_per_query, limit: limit)
+                            max_parents_per_query: max_parents_per_query, strategy: strategy, limit: limit)
         nested_connection_configs[field.original_name] = config
         plan = Planner::Plan.new(first: limit)
 

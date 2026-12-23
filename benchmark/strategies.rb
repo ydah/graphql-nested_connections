@@ -1,12 +1,13 @@
 # frozen_string_literal: true
 
-# Compares the three ways to load comments(first: 10) for 100 posts on PostgreSQL:
-# one query per parent, the window-function query this gem runs, and a LATERAL join (v0.2 candidate).
+# Compares the gem's strategies with one query per parent, for comments(first: 10) on 100 posts.
 #
 #   createdb nested_connections_bench
 #   bundle exec ruby benchmark/strategies.rb [children per parent ...]   # default: 10 1000 100000
+#   DB=mysql bundle exec ruby benchmark/strategies.rb 10 1000            # database nested_connections_bench
 #
-# Rounds run the strategies interleaved so cache warmth and drift favor none of them.
+# INDEX=foreign_key leaves the order columns out of the index. AFTER=0.9 asks one post for the page after 90% of its
+# children. Rounds run the strategies interleaved so cache warmth and drift favor none of them.
 
 require "bundler/setup"
 require "graphql/nested_connections"
@@ -15,12 +16,17 @@ PARENTS = 100
 FIRST = 10
 ROUNDS = Integer(ENV.fetch("ROUNDS", 30))
 WARMUP = 3
+AFTER = ENV["AFTER"]&.to_f
+MYSQL = ENV["DB"] == "mysql"
+INDEX = ENV["INDEX"] == "foreign_key" ? %i[post_id] : %i[post_id created_at id]
 
-ActiveRecord::Base.establish_connection(adapter: "postgresql",
-                                        database: ENV.fetch("BENCH_DB",
-                                                            "nested_connections_bench"))
+ActiveRecord::Base.establish_connection(
+  database: "nested_connections_bench",
+  **(MYSQL ? { adapter: "mysql2", host: "127.0.0.1", username: "root" } : { adapter: "postgresql" })
+)
 ActiveRecord::Schema.verbose = false
 CONNECTION = ActiveRecord::Base.lease_connection
+GEM_STRATEGIES = MYSQL ? %i[window union] : %i[window union lateral]
 
 class Post < ActiveRecord::Base
   has_many :comments
@@ -42,8 +48,10 @@ class PostType < GraphQL::Schema::Object
   extend GraphQL::NestedConnections::DSL
 
   graphql_name "Post"
-  nested_connection :comments, CommentConnection, null: false, order: { created_at: :desc, id: :desc },
-                                                  max_page_size: 50
+  GEM_STRATEGIES.each do |strategy|
+    nested_connection strategy, CommentConnection, null: false, association: :comments, strategy: strategy,
+                                                   order: { created_at: :desc, id: :desc }, max_page_size: 50
+  end
 end
 
 class BenchSchema < GraphQL::Schema
@@ -53,9 +61,7 @@ class BenchSchema < GraphQL::Schema
   end)
 end
 
-CONFIG = PostType.nested_connection_configs[:comments]
 CONTEXT = GraphQL::Query.new(BenchSchema, "{ __typename }").context
-PLAN = GraphQL::NestedConnections::Planner::Plan.new(first: FIRST)
 
 def load_data(children)
   ActiveRecord::Schema.define do
@@ -68,90 +74,83 @@ def load_data(children)
       t.datetime :created_at, precision: 6, null: false
     end
   end
-  CONNECTION.execute("INSERT INTO posts (title) SELECT 'p' || i FROM generate_series(1, #{PARENTS}) i")
-  CONNECTION.execute(<<~SQL)
-    INSERT INTO comments (post_id, body, created_at)
-    SELECT p, 'c' || n, TIMESTAMP '2026-01-01' + n * INTERVAL '1 second'
-    FROM generate_series(1, #{PARENTS}) p, generate_series(1, #{children}) n
-  SQL
-  CONNECTION.add_index :comments, %i[post_id created_at id], order: { created_at: :desc, id: :desc }
-  CONNECTION.execute("VACUUM ANALYZE posts")
-  CONNECTION.execute("VACUUM ANALYZE comments")
+  Post.insert_all(Array.new(PARENTS) { |i| { title: "p#{i}" } })
+  # One child per parent at a time, as an application would insert them: a parent's rows are spread over the table.
+  numbers = "WITH RECURSIVE numbers (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < #{children})"
+  time = MYSQL ? "TIMESTAMPADD(SECOND, n, '2026-01-01')" : "TIMESTAMP '2026-01-01' + n * INTERVAL '1 second'"
+  select = "SELECT posts.id, 'comment', #{time} FROM numbers CROSS JOIN posts ORDER BY n, posts.id"
+  CONNECTION.execute("SET SESSION cte_max_recursion_depth = #{children + 1}") if MYSQL
+  insert = "INSERT INTO comments (post_id, body, created_at)"
+  CONNECTION.execute(MYSQL ? "#{insert} #{numbers} #{select}" : "#{numbers} #{insert} #{select}")
+  CONNECTION.add_index :comments, INDEX, order: { created_at: :desc, id: :desc }.slice(*INDEX)
+  CONNECTION.execute(MYSQL ? "ANALYZE TABLE posts, comments" : "VACUUM ANALYZE")
 end
 
-def lateral_sql(ids)
-  <<~SQL
-    SELECT c.* FROM unnest(ARRAY[#{ids.join(",")}]::bigint[]) WITH ORDINALITY AS parent(id, ord)
-    CROSS JOIN LATERAL (
-      SELECT comments.* FROM comments
-      WHERE comments.post_id = parent.id
-      ORDER BY comments.created_at DESC, comments.id DESC
-      LIMIT #{FIRST + 1}
-    ) c
-    ORDER BY parent.ord
-  SQL
+def naive_relation(post, cursor)
+  relation = post.comments.order(created_at: :desc, id: :desc).limit(FIRST + 1)
+  return relation unless cursor
+
+  relation.where("created_at < :at OR (created_at = :at AND id < :id)", at: cursor.created_at, id: cursor.id)
 end
 
-def naive_relation(post) = post.comments.order(created_at: :desc, id: :desc).limit(FIRST + 1)
+def gem_load(strategy, posts, cursor)
+  config = PostType.nested_connection_configs[strategy]
+  after = cursor && GraphQL::NestedConnections::CursorCodec.encode(CONTEXT, config.target(Post), cursor.post_id, cursor)
+  plan = GraphQL::NestedConnections::Planner::Plan.new(first: FIRST, after: after)
+  GraphQL::NestedConnections::Loader.call(config, posts, CONTEXT, plan).map { |c| c.nodes.map(&:id) }
+end
 
 STRATEGIES = {
-  "per-parent" => ->(posts) { posts.map { |post| naive_relation(post).to_a.first(FIRST).map(&:id) } },
-  "window" => lambda { |posts|
-    GraphQL::NestedConnections::Loader.call(CONFIG, posts, CONTEXT, PLAN).map do |c|
-      c.nodes.map(&:id)
-    end
+  "per-parent" => lambda { |posts, cursor|
+    posts.map { |post| naive_relation(post, cursor).to_a.first(FIRST).map(&:id) }
   },
-  "lateral" => lambda do |posts|
-    result = CONNECTION.select_all(lateral_sql(posts.map(&:id)))
-    records = result.map { |row| Comment.instantiate(row, result.column_types) }
-    pages = records.group_by(&:post_id)
-    posts.map { |post| pages.fetch(post.id, []).first(FIRST).map(&:id) }
-  end
+  **GEM_STRATEGIES.to_h { |name| [name.to_s, ->(posts, cursor) { gem_load(name, posts, cursor) }] }
 }.freeze
 
-def explain(sql) = CONNECTION.select_values("EXPLAIN (ANALYZE, BUFFERS) #{sql}")
+def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC) * 1000
 
-def median(values) = values.sort[values.size / 2]
+def explain(strategy, posts, cursor)
+  sqls = []
+  callback = ->(*, payload) { sqls << [payload[:sql], payload[:binds]] unless payload[:name] == "SCHEMA" }
+  CONNECTION.unprepared_statement do
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { strategy.call(posts.first(1), cursor) }
+  end
+  CONNECTION.select_values("EXPLAIN #{"(ANALYZE, BUFFERS)" unless MYSQL}#{"ANALYZE" if MYSQL} #{sqls.first.first}")
+end
 
 sizes = ARGV.empty? ? [10, 1_000, 100_000] : ARGV.map { |a| Integer(a) }
-puts "PostgreSQL: #{CONNECTION.select_value("SHOW server_version")}, " \
-     "shared_buffers=#{CONNECTION.select_value("SHOW shared_buffers")}, " \
-     "work_mem=#{CONNECTION.select_value("SHOW work_mem")}"
-puts "Ruby #{RUBY_VERSION}, activerecord #{ActiveRecord.version}, graphql #{GraphQL::VERSION}, rounds #{ROUNDS}"
+puts "#{CONNECTION.adapter_name} #{CONNECTION.select_value("SELECT version()")[/[\d.]+/]}, Ruby #{RUBY_VERSION}, " \
+     "activerecord #{ActiveRecord.version}, graphql #{GraphQL::VERSION}, #{ROUNDS} rounds, index #{INDEX}"
 
 sizes.each do |children|
-  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   load_data(children)
-  loaded = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
   posts = Post.order(:id).to_a
-  expected = STRATEGIES["per-parent"].call(posts)
+  if AFTER
+    posts = posts.first(1)
+    cursor = posts.first.comments.order(created_at: :desc, id: :desc).offset((children * AFTER).to_i).first!
+  end
+  expected = STRATEGIES["per-parent"].call(posts, cursor)
   mismatches = Hash.new(0)
   timings = Hash.new { |h, k| h[k] = [] }
   (WARMUP + ROUNDS).times do |round|
     STRATEGIES.each do |name, strategy|
-      t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      ids = strategy.call(posts)
-      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
+      started = clock
+      ids = strategy.call(posts, cursor)
+      elapsed = clock - started
       mismatches[name] += 1 unless ids == expected
-      timings[name] << (elapsed * 1000) if round >= WARMUP
+      timings[name] << elapsed if round >= WARMUP
     end
   end
 
-  puts "\n## #{children} children per parent (#{PARENTS * children} comments, loaded in #{loaded.round(1)} s)"
+  puts "\n#{children} children per parent, #{posts.size} parents#{", after #{AFTER}" if AFTER}, " \
+       "#{expected.sum(&:size)} rows per round\n\n"
   puts "| strategy | median ms | min ms | max ms | wrong results |"
   puts "|---|---:|---:|---:|---:|"
   timings.each do |name, ms|
     puts format("| %<name>s | %<median>.2f | %<min>.2f | %<max>.2f | %<wrong>d |",
-                name: name, median: median(ms), min: ms.min, max: ms.max, wrong: mismatches[name])
+                name: name, median: ms.sort[ms.size / 2], min: ms.min, max: ms.max, wrong: mismatches[name])
   end
+  next unless ENV["EXPLAIN"]
 
-  window_sql = GraphQL::NestedConnections::Query.page(
-    Comment.where(post_id: posts.map(&:id)), CONFIG.target(Post), FIRST, nil
-  ).to_sql
-  { "per-parent (one of #{PARENTS})" => naive_relation(posts.first).to_sql,
-    "window" => window_sql, "lateral" => lateral_sql(posts.map(&:id)) }.each do |name, sql|
-    puts "\n<details><summary>EXPLAIN (ANALYZE, BUFFERS): #{name}</summary>\n\n```"
-    puts explain(sql)
-    puts "```\n\n</details>"
-  end
+  STRATEGIES.each { |name, strategy| puts "\n#{name} (one parent)", explain(strategy, posts, cursor) }
 end

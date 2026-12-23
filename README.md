@@ -1,8 +1,8 @@
 # GraphQL::NestedConnections
 
 Load a connection nested inside a list, such as each post's latest comments, with two SQL queries whatever the
-number of parents: one window-function query for every parent's page, and one `GROUP BY` query for `totalCount`,
-issued only when `totalCount` is selected.
+number of parents: one query for every parent's page, and one `GROUP BY` query for `totalCount`, issued only when
+`totalCount` is selected.
 
 It works on both graphql-ruby runtimes. On `GraphQL::Execution::Next` the field resolves with `resolve_batch:`; on
 the legacy runtime it batches through `GraphQL::Dataloader`. Both return the same JSON with the same queries.
@@ -59,6 +59,7 @@ all their comment pages, and one for all their counts.
 | `association:` | the field name | A `has_many` on the parent model, direct, `as:`, or `through:` one other association. Its scope applies, except that `order:` replaces the scope's order; a scope with `limit` or `offset` raises `ConfigurationError` |
 | `order:` | `{}` | Columns and directions. The primary key is appended when missing, so the order is unique. Every column must be `NOT NULL` |
 | `cursor_scope:` | `:parent` | `:parent` applies an `after` cursor only to the parent it came from and returns an error for the others. `:global` applies it to every parent |
+| `strategy:` | `:auto` | How the page query cuts each parent's page; see [Strategies](#strategies) |
 | `max_parents_per_query:` | `1000` | Parents per `IN (...)` list; larger batches run one page query (and one count query) per slice |
 | `model:` | the model named like the type | The parent model, used only by `verify!` when the type's GraphQL name differs from the model's name |
 
@@ -69,6 +70,22 @@ neither `max_page_size` nor `default_page_size` (on the field or the schema) rai
 loading every row.
 
 `top_n` takes `limit:` instead of page arguments and returns a plain list.
+
+### Strategies
+
+| `strategy:` | Page query | Databases |
+|---|---|---|
+| `:window` | Ranks every child of the parents with `ROW_NUMBER()`, then cuts | all |
+| `:lateral` | One `LIMIT` per parent in a `LATERAL` join | PostgreSQL |
+| `:union` | One `LIMIT` per parent, joined with `UNION ALL` | PostgreSQL, MySQL |
+| `:auto` | `:lateral` on PostgreSQL and `:union` on MySQL when an index starts with the foreign key; `:window` otherwise, on SQLite, and for `through:` | all |
+
+A `LIMIT` per parent stops after the page when an index holds the foreign key followed by the order columns, however
+many children a parent has. With 100 parents of 1,000 children each, the median was 17 ms for `:lateral` against
+505 ms for `:window` on PostgreSQL 14, and 32 ms for `:union` against 119 ms on MySQL 8.4. With 10 children each,
+`:lateral` and `:window` took about the same time, and `:union` took 0.2 ms more per parent than `:window`. Choose
+`strategy: :window` on MySQL for an association whose parents all have few children. See
+[docs/benchmarks.md](docs/benchmarks.md).
 
 ### Authorization
 
@@ -113,17 +130,15 @@ Each batch emits `load.graphql_nested_connections` through `ActiveSupport::Notif
 
 MariaDB is not supported.
 
-## Limitations in 0.1
+## Limitations
 
 - `has_many :through` works through one association. Going through another `:through` association, and
   `disable_joins: true`, raise `ConfigurationError`.
 - A child linked to the same parent by several rows of the through table appears once in the page and in `totalCount`,
   as if the association were `distinct`.
 - Single-column primary keys only.
-- The page query always uses a window function, which reads every child of the loaded parents before cutting each
-  page. With thousands of children per parent it is no faster than one query per parent, and much slower beyond
-  that: on PostgreSQL 14, 100 parents with 100,000 children each took 42 s against 25 ms for a `LATERAL` join. A
-  `LATERAL` strategy is planned for 0.2; see [docs/benchmarks.md](docs/benchmarks.md).
+- On SQLite, and for `through:`, the page query reads every child of the loaded parents before cutting each page, so
+  it slows down with the number of children per parent.
 
 ## Development
 

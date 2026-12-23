@@ -4,6 +4,11 @@
 
 - `last` and `before`
 - `has_many :through` (including `source_type:`) and polymorphic `has_many ... as:` associations
+- `strategy:`, with `:lateral` (PostgreSQL) and `:union` (PostgreSQL and MySQL) running one `LIMIT` per parent. The default, `:auto`, uses them when an index starts with the foreign key
+
+### Changed
+
+- A page after or before a cursor starts reading at the cursor on PostgreSQL instead of filtering out every earlier row
 
 ### Fixed
 

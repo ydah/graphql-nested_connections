@@ -2,21 +2,23 @@
 
 # The expected SQL differs per database only in quoting and bind markers. Regenerate with UPDATE_SQL_FIXTURES=1.
 RSpec.describe GraphQL::NestedConnections::Query do
-  let(:config) { Types::PostType.nested_connection_configs[:comments] }
   let(:context) { GraphQL::Query.new(AppSchema, "{ __typename }").context }
   let(:parents) { [1, 2, 3].map { |id| Post.new(id: id) } }
   let(:cursor) do
     AppSchema.cursor_encoder.encode(JSON.dump(["nc1", 2, "2026-01-01T00:02:00.123456Z", 8]), nonce: true)
   end
 
-  def plan(after: nil, total_count: true)
-    GraphQL::NestedConnections::Planner::Plan.new(first: 2, after: after, total_count: total_count)
+  def load(strategy, **)
+    config = schema_with(strategy: strategy).query.fields["posts"].type.unwrap.nested_connection_configs[:comments]
+    plan = GraphQL::NestedConnections::Planner::Plan.new(first: 2, **)
+    GraphQL::NestedConnections::Loader.call(config, parents, context, plan)
   end
 
   it "builds the page and count queries" do
     sqls = capture_sql do
-      GraphQL::NestedConnections::Loader.call(config, parents, context, plan)
-      GraphQL::NestedConnections::Loader.call(config, parents, context, plan(after: cursor, total_count: false))
+      load(:window, total_count: true)
+      load(:window, after: cursor)
+      STRATEGIES.drop(1).each { |strategy| load(strategy, after: cursor) }
     end
     # activerecord 8.1 writes the derived table alias as "AS comments" on SQLite; older versions omit AS.
     sqls = sqls.map { |sql| sql.gsub(") AS comments ", ") comments ") }

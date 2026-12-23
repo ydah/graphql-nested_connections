@@ -216,7 +216,15 @@ ORDER BY comments.post_id, __nc_rn
 
 ページサイズより 1 件多く取り、余った 1 件の有無で hasNextPage を決める。PostgreSQL、MySQL 8.0、SQLite 3.25 で同じ構文が使える。
 
-### 7.2 LATERAL JOIN 版（PostgreSQL と MySQL 8.0.14 以上で選択可）
+### 7.2 LATERAL JOIN 版（PostgreSQL）と UNION ALL 版（MySQL）
+
+v0.2 で実装した形は、以下の当初の案と次の点が違う。
+
+- 親のキーは `unnest` ではなく、親のテーブルから `SELECT DISTINCT posts.id ... WHERE posts.id IN (...)` で取る。キーの型を SQL に書かずに済む。親と子が別のデータベースにあるときは使えない
+- MySQL では LATERAL を使わない。LATERAL の中では索引の順を使わず、親の子をすべて並べ替えるため、window と時間が変わらなかった（docs/benchmarks.md）。親ごとの `SELECT ... WHERE post_id = 1 ORDER BY ... LIMIT 11` を `UNION ALL` でつなぐ
+- has_many :through では、どちらも親の子をすべて読むことになるので、`:auto` はウィンドウ関数版を使う
+
+当初の案：
 
 ```sql
 SELECT c.*, parent.id AS __nc_owner
@@ -258,7 +266,7 @@ ORDER BY parent.ord, c.created_at DESC, c.id DESC
 
 PostgreSQL 16 の実行計画では、ウィンドウ関数版の WindowAgg に `Run Condition: (row_number() OVER (?) <= 3)` が付き、順位の計算を早めに打ち切っていた。それでも、索引から子の行を読む範囲は親に属するすべての行になる（Bitmap Heap Scan）。LATERAL 版は親ごとに LIMIT で止まる。既定の戦略は、作業手順書のベンチマークの結果を見て決める（§16）。
 
-設定では `strategy: :window`（既定）、`:lateral`、`:auto` を選べるようにする。`:auto` は、アダプタが PostgreSQL か MySQL なら LATERAL、それ以外ならウィンドウ関数を使う。
+設定では `strategy:` に `:auto`（既定）、`:window`、`:lateral`、`:union` を選べる。`:auto` は、外部キーで始まる索引があれば、PostgreSQL で LATERAL、MySQL で UNION ALL を使う。それ以外ではウィンドウ関数を使う。索引がないと、親ごとの `LIMIT` は親の数だけ子テーブル全体を読むためである。
 
 ### 7.4 索引
 
@@ -290,9 +298,12 @@ GROUP BY comments.post_id
 
 ```sql
 -- ORDER BY created_at DESC, id DESC のとき
-(comments.created_at < :created_at)
-OR (comments.created_at = :created_at AND comments.id < :id)
+comments.created_at <= :created_at
+AND (comments.created_at < :created_at
+     OR (comments.created_at = :created_at AND comments.id < :id))
 ```
+
+1 行目は 2 行目以降から導けるが、PostgreSQL が索引の走査をカーソルの位置から始めるために要る（docs/benchmarks.md）。
 
 昇順と降順の混在も同じ規則で展開できる。並び順の列に NULL が入ると、NULL との比較は真にも偽にもならず、キーセットの条件で行が漏れる。このため、v0.1 では並び順の列が NOT NULL であることを `verify!` で確かめ、満たさなければ ConfigurationError にする。
 
@@ -405,7 +416,7 @@ SQL の本数を数えるテストもこのイベントを使う。
 | Gem 名と名前空間 | `graphql-nested_connections` / `GraphQL::NestedConnections`、ほか | 推奨どおり。2026-12-20 時点で RubyGems に同名の Gem はない | 手順 0 の前 | 推奨どおり。Bundler 4.1.1 が生成した `Graphql` を `GraphQL` に直した |
 | activerecord の下限 | 7.2 / 8.0 / 8.1 | 7.2 で始め、v1.0 でサポート期間外の版を外す | v0.1 の前 | 推奨どおり `>= 7.2`。7.2.4、8.0.5.2、8.1.4.1 で全テストが通った（SQLite と PostgreSQL、Ruby 3.3.12 と 4.0.10） |
 | カーソルの既定 | `:parent`（親に結び付ける） / `:global` | `:parent` | v0.1 の前 | 推奨どおり `:parent` |
-| PostgreSQL での既定の戦略 | ウィンドウ関数 / LATERAL / `:auto` | ベンチマークの結果で決める | v0.2 | LATERAL。親 100 件で、子が親ごとに 1,000 件のとき中央値はウィンドウ関数 121 ms、LATERAL 7 ms、10 万件のとき 42 秒と 25 ms だった。10 件では差がばらつきの範囲に収まった（docs/benchmarks.md）。実装は v0.2。v0.1 はウィンドウ関数だけを持つ |
+| PostgreSQL での既定の戦略 | ウィンドウ関数 / LATERAL / `:auto` | ベンチマークの結果で決める | v0.2 | LATERAL。親 100 件で、子が親ごとに 1,000 件のとき中央値はウィンドウ関数 121 ms、LATERAL 7 ms、10 万件のとき 42 秒と 25 ms だった。10 件では差がばらつきの範囲に収まった（docs/benchmarks.md）。v0.2 で実装した。既定は `:auto`（§7.3） |
 | `top_n` の件数 | 設定で固定 / 引数で指定 | v0.1 は設定で固定 | v0.1 の前 | 推奨どおり `limit:` で固定 |
 | `connection: false` 方式への切り替え条件 | — | graphql の main で結合テストが失敗したら検討する | 随時 | 推奨どおり。週次のワークフロー（.github/workflows/graphql_main.yml）で検知する |
 

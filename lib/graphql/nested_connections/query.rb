@@ -2,26 +2,60 @@
 
 module GraphQL
   module NestedConnections
-    # Builds the page query: every parent's children ranked with ROW_NUMBER() and cut one row past the page.
+    # Builds the page query, which returns every parent's children in page order, one row past the page.
     module Query
       RANK = "__nc_rn"
       COUNT = "__nc_count"
       REVERSE = { asc: :desc, desc: :asc }.freeze
 
-      def self.page(base, target, plan, after, before)
+      def self.page(strategy, base, target, plan, after, before, keys)
         table = target.klass.arel_table
         base = base.where(keyset(table, target.order, after.values)) if after
         base = base.where(keyset(table, reverse(target.order), before.values)) if before
         order = plan.backward? ? reverse(target.order) : target.order
-        window = Arel::Nodes::Window.new.partition(target.owner)
-                                    .order(*order.map { |column, direction| table[column].public_send(direction) })
+        public_send(strategy, base, target, order, plan.size + 1, keys)
+      end
+
+      # Ranks every child of the parents, then cuts.
+      def self.window(base, target, order, limit, keys)
+        table = target.klass.arel_table
+        window = Arel::Nodes::Window.new.partition(target.owner).order(*order_nodes(table, order))
         rank = Arel::Nodes::NamedFunction.new("ROW_NUMBER", []).over(window).as(RANK)
         columns = [table[Arel.star], (target.owner if target.through?), rank].compact
         target.klass.unscoped
-              .from(base.select(columns), target.klass.table_name)
-              .where(table[RANK].lteq(plan.size + 1))
+              .from(target.for_parents(base, keys).select(columns), target.klass.table_name)
+              .where(table[RANK].lteq(limit))
               .order(table[target.owner_name].asc, table[RANK].asc)
       end
+
+      # Runs one LIMIT per parent, so an index on the parent's key and the order stops after the page.
+      def self.lateral(base, target, order, limit, keys)
+        parents = Arel::Table.new("__nc_parents")
+        children = limited(base.where(target.owner.eq(parents[Target::OWNER])), target, order, limit)
+        limited_pages("(#{target.parents(keys).to_sql}) __nc_parents CROSS JOIN LATERAL (#{children}) __nc_page",
+                      target, order)
+      end
+
+      # The same LIMIT per parent for MySQL, which sorts all of a parent's children inside LATERAL and uses the index
+      # order only when the parent's key is a constant.
+      def self.union(base, target, order, limit, keys)
+        pages = keys.map { |key| "(#{limited(target.for_parents(base, [key]), target, order, limit)})" }
+        limited_pages("(#{pages.join(" UNION ALL ")}) __nc_page", target, order)
+      end
+
+      def self.limited(relation, target, order, limit)
+        table = target.klass.arel_table
+        relation.select([table[Arel.star], (target.owner if target.through?)].compact)
+                .order(*order_nodes(table, order)).limit(limit).to_sql
+      end
+
+      def self.limited_pages(from, target, order)
+        page = Arel::Table.new("__nc_page")
+        target.klass.unscoped.from(from).select(page[Arel.star])
+              .order(page[target.owner_name].asc, *order_nodes(page, order))
+      end
+
+      def self.order_nodes(table, order) = order.map { |column, direction| table[column].public_send(direction) }
 
       def self.count(base, target)
         base.select(target.owner.as(Target::OWNER), Arel.star.count.as(COUNT)).group(target.owner)
@@ -30,14 +64,16 @@ module GraphQL
       def self.reverse(order) = order.map { |column, direction| [column, REVERSE.fetch(direction)] }
 
       # Rows strictly after the cursor in the given order, expanded instead of a row-value comparison because
-      # databases differ in whether (a, b) < (x, y) can use an index.
+      # databases differ in whether (a, b) < (x, y) can use an index. The first column's own bound is implied by the
+      # rest, but lets an index start at the cursor instead of reading every row before it.
       def self.keyset(table, order, values)
-        order.each_index.map do |i|
+        after = order.each_index.map do |i|
           equal = order.first(i).zip(values).map { |(column, _), value| table[column].eq(value) }
           column, direction = order[i]
-          after = direction == :desc ? table[column].lt(values[i]) : table[column].gt(values[i])
-          [*equal, after].reduce(:and)
+          [*equal, table[column].public_send(direction == :desc ? :lt : :gt, values[i])].reduce(:and)
         end.reduce(:or)
+        column, direction = order.first
+        table[column].public_send(direction == :desc ? :lteq : :gteq, values.first).and(after)
       end
     end
   end

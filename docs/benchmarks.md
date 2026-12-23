@@ -1,12 +1,45 @@
 # ベンチマーク：ネストした connection の読み込み方
 
+## v0.2 の戦略（2026-12-23）
+
+Gem に入れた `:window`、`:lateral`、`:union` を、親ごとの SQL と比べた。親 100 件の `comments(first: 10)` を `Loader.call` で解決する時間で、Ruby の処理を含む。スクリプトは benchmark/strategies.rb。
+
+- PostgreSQL の `:auto` は `:lateral`、MySQL の `:auto` は `:union` にした。
+- MySQL 8.4 の LATERAL は速くならなかった。索引が並び順の列まで含んでいても、LATERAL の中では親の子をすべて読んで並べ替える（EXPLAIN ANALYZE に `Sort ... limit input to 11 row(s) per chunk` と `rows=1000 loops=100` が出る）。親のキーが定数なら索引の順に 11 行だけ読むので、親ごとの `LIMIT` を `UNION ALL` でつなぐ形にした。
+- `:union` は親ごとに SQL の断片を組み立てて計画させるため、子が少ないと window より遅い（親 1 件あたり約 0.2 ms）。window の遅さは子の数に比例して際限なく増えるので、`:auto` では `:union` を選ぶ。
+
+| DB | 子/親 | per-parent | window | union | lateral |
+|---|---:|---:|---:|---:|---:|
+| PostgreSQL 14.25 | 10 | 172（73〜465） | 10.9（7.0〜144） | 41.0（20.5〜311） | 12.0（7.8〜253） |
+| PostgreSQL 14.25 | 1,000 | 330（45〜1239） | 505（271〜1458） | 38.4（10.9〜213） | 17.4（5.9〜288） |
+| MySQL 8.4.13 | 10 | 430（186〜896） | 11.6（6.0〜59.5） | 34.9（12.2〜166） | — |
+| MySQL 8.4.13 | 1,000 | 313（171〜662） | 119（59〜279） | 32.3（18.3〜149） | — |
+| MySQL 8.4.13 | 10,000 | 587（390〜1583） | 4022（3231〜5307） | 173（53〜497） | — |
+
+単位は ms で、中央値（最小〜最大）。30 回（MySQL の 10,000 件は 7 回）を交互に実行し、結果は毎回 per-parent と照合して食い違い 0 件だった。索引は `(post_id, created_at DESC, id DESC)`。索引が `post_id` だけのときは、PostgreSQL の子 1,000 件で window 480 ms、lateral 445 ms と差がなかった。測定中のロードアベレージは 57〜67（12 コア）と高く、幅が大きい。比較に使えるのは、同じ実行の中の差である。
+
+### 深いページ
+
+キーセットの条件に、先頭の列だけの範囲（`created_at <= ?`）を足した。`created_at < ? OR (created_at = ? AND id < ?)` だけでは、PostgreSQL の索引走査がカーソルより前の行をすべて読んで捨てていた（子 10,000 件の 90% の位置で `Rows Removed by Filter: 9001`）。
+
+| 戦略 | カーソルの位置 | 足す前 | 足したあと |
+|---|---:|---:|---:|
+| PostgreSQL lateral | 50% | 7.38（4.39〜22.6） | 1.88（1.28〜59.8） |
+| PostgreSQL lateral | 90% | 28.5（7.98〜207） | 7.41（0.83〜34.6） |
+| MySQL union | 50% | 2.68（2.22〜27.0） | 3.49（1.63〜24.3） |
+| MySQL union | 90% | 3.95（1.50〜19.4） | 3.46（1.68〜25.3） |
+
+親 1 件、子 10,000 件、20 回を交互に実行した。MySQL は OR のままでも範囲として読めるので、差はばらつきの範囲に収まる。
+
+## v0.1 の時点の比較（2026-12-20）
+
 設計書 §16「PostgreSQL での既定の戦略」を決めるために、作業手順書の手順 5 に沿って測った。`comments(first: 10)` を親 100 件ぶん解決する時間を、次の 3 通りで比べた。
 
 - per-parent：親ごとに `post.comments.order(created_at: :desc, id: :desc).limit(11)` を発行する（SQL 100 本）
 - window：本 Gem の `Loader.call`（ウィンドウ関数の SQL 1 本。totalCount は選択しない）
-- lateral：`unnest(ARRAY[...]) WITH ORDINALITY` と `CROSS JOIN LATERAL (... LIMIT 11)` の生 SQL 1 本を `select_all` して `instantiate` する（v0.2 の候補。Gem には入っていない）
+- lateral：試作の、`unnest(ARRAY[...]) WITH ORDINALITY` と `CROSS JOIN LATERAL (... LIMIT 11)` の生 SQL 1 本を `select_all` して `instantiate` する（v0.2 の候補。Gem には入っていない）
 
-## 結論
+### 結論
 
 PostgreSQL での既定は LATERAL にする（v0.2 で実装）。親 1 件あたりの子が 1,000 件では、window は per-parent とほぼ同じ時間（中央値 121 ms と 118 ms）で、lateral は 7 ms だった。子が 10 万件では、window は中央値 42 秒、lateral は 25 ms だった。子が 10 件では、window と lateral の差は測定のばらつきより小さかった（中央値 8.9 ms と 7.7 ms、範囲はどちらも 5〜29 ms）。
 
@@ -14,7 +47,7 @@ window が遅い理由は実行計画で確かめた。子 10 万件のとき、
 
 v0.1 は window だけなので、親 1 件あたりの子が数千件を超える関連では、親ごとの SQL より遅くなりうる。README の「Limitations in 0.1」に書いた。
 
-## 環境と方法
+### 環境と方法
 
 | 項目 | 値 |
 |---|---|
@@ -27,7 +60,7 @@ v0.1 は window だけなので、親 1 件あたりの子が数千件を超え�
 
 測定中のマシンは別の処理（コンパイルなど）で混んでいた。ロードアベレージは開始時 31.9、終了時 22.3（12 コア）だった。止められなかったので、3 通りを交互に実行して、どれも同じ混み具合で測られるようにした。最小と最大の幅が大きいのはこのためである。手順書の PostgreSQL 16 ではなく、手元の 14 で測った。15 以降の WindowAgg に付く Run Condition は 14 にはない。設計書 §7.3 のとおり、16 でも window は親に属する行をすべて読む（設計書の記述による。16 では測っていない）。
 
-再実行するには、次のコマンドを使う。
+この節の数値は、その後書き直す前の benchmark/strategies.rb で測った。今のスクリプトを実行するには、次のコマンドを使う。
 
 ```sh
 createdb nested_connections_bench
@@ -35,7 +68,7 @@ bundle exec ruby benchmark/strategies.rb            # 10 1000 100000
 ROUNDS=5 bundle exec ruby benchmark/strategies.rb 10 1000
 ```
 
-## 結果
+### 結果
 ### 10 children per parent (1000 comments, loaded in 0.1 s)
 | strategy | median ms | min ms | max ms | wrong results |
 |---|---:|---:|---:|---:|

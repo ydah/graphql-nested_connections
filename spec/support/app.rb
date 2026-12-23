@@ -7,6 +7,7 @@ ActiveRecord::Schema.define do
   end
   create_table :comments, force: true do |t|
     t.bigint :post_id, null: false
+    t.bigint :reviewed_post_id
     t.string :body
     t.boolean :spam, null: false, default: false
     t.datetime :created_at, precision: 6, null: false
