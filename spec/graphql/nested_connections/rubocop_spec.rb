@@ -1,0 +1,67 @@
+# frozen_string_literal: true
+
+require "graphql/nested_connections/rubocop"
+require "rubocop/rspec/support"
+
+RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
+  include RuboCop::RSpec::ExpectOffense
+
+  let(:ruby_version) { 3.3 }
+  let(:message) { described_class::MSG }
+
+  it "flags a connection that graphql-ruby reads from the object" do
+    expect_offense(<<~RUBY)
+      class PostType < BaseObject
+        field :comments, Types::CommentType.connection_type, null: false
+        ^^^^^ #{message}
+        field :replies, Types::ReplyConnection, method: :all_replies
+        ^^^^^ #{message}
+        field "likes", type: Types::LikeType.connection_type
+        ^^^^^ #{message}
+        field :tags, [Types::TagType], connection: true
+        ^^^^^ #{message}
+      end
+    RUBY
+  end
+
+  it "flags a resolver method that queries from the object" do
+    expect_offense(<<~RUBY)
+      class PostType < BaseObject
+        field :comments, Types::CommentType.connection_type
+        ^^^^^ #{message}
+        field :replies, Types::ReplyType.connection_type, resolver_method: :load_replies
+        ^^^^^ #{message}
+
+        def comments = object.comments.order(:id)
+
+        def load_replies
+          Reply.where(post_id: object.id)
+        end
+      end
+    RUBY
+  end
+
+  it "accepts fields that are batched, resolved elsewhere or not connections" do
+    expect_no_offenses(<<~RUBY)
+      class PostType < BaseObject
+        nested_connection :comments, Types::CommentType.connection_type
+        field :replies, Types::ReplyType.connection_type, resolve_batch: true
+        field :likes, Types::LikeType.connection_type, resolver: Resolvers::Likes
+        field :shares, Types::ShareType.connection_type
+        field :title, String
+        field :latest, Types::CommentConnection, connection: false
+        field :links, resolver: Resolvers::Links
+        field :name
+        field(*args)
+
+        def shares = dataload(Sources::Shares, object.id)
+      end
+
+      class QueryType < BaseObject
+        field :posts, Types::PostType.connection_type
+
+        def posts = Post.all
+      end
+    RUBY
+  end
+end

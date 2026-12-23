@@ -401,7 +401,7 @@ SQL の本数を数えるテストもこのイベントを使う。
 |---|---|---|
 | v0.1 | has_many（直接）、first / after、totalCount、`top_n`、ウィンドウ関数版、両方の実行エンジン、`verify!` | 差分テストと CI の行列がすべて通る。README に制約を書く |
 | v0.2 | last / before、has_many :through、polymorphic、LATERAL 版と `:auto`、索引の警告 | ベンチマークの結果を README に載せ、既定の戦略を決める |
-| v0.3 | 複合主キー（2026-12-23 に実装）、DB を読むフィールドにバッチ指定を求める RuboCop の cop | 利用者からの要望を見て範囲を決める |
+| v0.3 | 複合主キー、親ごとに SQL を発行する connection を見つける RuboCop の cop（どちらも 2026-12-23 に実装） | 利用者からの要望を見て範囲を決める |
 
 ## 15. リスクと対策
 

@@ -5,6 +5,7 @@
 - `last` and `before`
 - `has_many :through` (including `source_type:`) and polymorphic `has_many ... as:` associations
 - Composite primary and foreign keys
+- `NestedConnections/UnbatchedConnection`, a RuboCop cop that finds connection fields that run a query for every parent
 - `strategy:`, with `:lateral` (PostgreSQL) and `:union` (PostgreSQL and MySQL) running one `LIMIT` per parent. The default, `:auto`, uses them when an index starts with the foreign key
 
 ### Changed

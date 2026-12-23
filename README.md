@@ -116,6 +116,19 @@ no page size. It warns when the child table has no index on the foreign key foll
 add_index :comments, [:post_id, :created_at, :id], order: { created_at: :desc, id: :desc }
 ```
 
+### Finding unbatched connections with RuboCop
+
+Add the cop to `.rubocop.yml`:
+
+```yaml
+require:
+  - graphql/nested_connections/rubocop
+```
+
+`NestedConnections/UnbatchedConnection` flags a connection `field` that graphql-ruby reads from `object`, or whose
+resolver method queries from `object` without a dataloader. It looks at one class body at a time, so it also flags a
+field whose resolver method is inherited or comes from a module.
+
 ### Instrumentation
 
 Each batch emits `load.graphql_nested_connections` through `ActiveSupport::Notifications`, with `field`
