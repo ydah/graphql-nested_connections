@@ -92,7 +92,14 @@ class Post < ActiveRecord::Base
   has_many :visible_taggings, -> { where(hidden: false).order(:id) }, class_name: "Tagging"
   has_many :tags, through: :taggings
   has_many :visible_a_tags, -> { where("tags.name < 'n'") }, through: :visible_taggings, source: :tag
+  has_many :shown_tags, -> { where(taggings: { hidden: false }) }, through: :taggings, source: :tag
+  has_many :early_tags, -> { where("taggings.tag_id < tags.id + 1 AND tags.name < 'n'").references(:taggings) },
+           through: :taggings, source: :tag
+  has_many :a_taggings, -> { includes(:tag).where(tags: { name: "a".."h" }) }, class_name: "Tagging"
+  has_many :a_tags, through: :a_taggings, source: :tag
   has_many :comment_notes, through: :comments, source: :notes
+  has_many :top_comment_notes, -> { where(comments: { spam: false }).where(rank: 1..4) }, through: :comments,
+                                                                                          source: :notes
   has_many :tag_notes, through: :tags, source: :notes
   has_many :links
   has_many :linked_posts, through: :links, source: :subject, source_type: "Post"
