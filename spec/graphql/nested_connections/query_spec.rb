@@ -16,7 +16,8 @@ RSpec.describe GraphQL::NestedConnections::Query do
 
   it "builds the page and count queries" do
     sqls = capture_sql do
-      load(:window, total_count: true)
+      load(:window)
+      load(:window, page: false, total_count: true)
       load(:window, after: cursor)
       STRATEGIES.drop(1).each { |strategy| load(strategy, after: cursor) }
     end

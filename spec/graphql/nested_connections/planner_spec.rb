@@ -53,7 +53,10 @@ RSpec.describe GraphQL::NestedConnections::Planner do
 
     it "reads first and after through the lookahead and notes whether totalCount is selected" do
       captured, = plan('{ posts { comments(first: 2, after: "abc") { totalCount } } }')
-      expect(captured).to eq(described_class::Plan.new(first: 2, after: "abc", total_count: true))
+      expect(captured).to eq(described_class::Plan.new(first: 2, after: "abc", page: false, total_count: true))
+      captured, = plan("{ posts { comments { __typename totalCount ...F } } } " \
+                       "fragment F on CommentConnection { nodes { body } }")
+      expect(captured).to eq(described_class::Plan.new(first: 10, total_count: true))
       captured, = plan("{ posts { comments(first: 2) { edges { cursor } } } }")
       expect(captured.total_count).to be(false)
     end

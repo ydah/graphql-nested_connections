@@ -51,10 +51,15 @@ RSpec.describe "nested connections on both runtimes" do
   end
 
   it "uses one page query and one count query whatever the number of parents" do
-    create_post(2)
+    create_post(4)
     expect_sql_on_both(3, page_query, variables: { "first" => 2 })
     19.times { create_post(4) }
     expect_sql_on_both(3, page_query, variables: { "first" => 2 })
+  end
+
+  it "does not load a page for a query that selects only totalCount" do
+    3.times { create_post(2) }
+    expect_sql_on_both(2, "{ posts { comments { totalCount } } }")
   end
 
   it "skips the count query when totalCount is not selected" do

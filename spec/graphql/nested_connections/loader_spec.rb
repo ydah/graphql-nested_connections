@@ -3,7 +3,7 @@
 RSpec.describe GraphQL::NestedConnections::Loader do
   let(:config) { Types::PostType.nested_connection_configs[:comments] }
   let(:context) { GraphQL::Query.new(AppSchema, "{ __typename }").context }
-  let(:posts) { [3, 0, 1].map { |n| create_post(n, title: "p#{n}") } }
+  let!(:posts) { [3, 0, 1].map { |n| create_post(n, title: "p#{n}") } }
 
   def plan(first: 2, **)
     GraphQL::NestedConnections::Planner::Plan.new(first: first, **)
@@ -42,7 +42,8 @@ RSpec.describe GraphQL::NestedConnections::Loader do
     )
     parents = Array.new(5) { |i| create_post(i % 3) }
     connections = nil
-    expect { connections = load(parents, config: small, total_count: true) }.to make_sql_queries(6)
+    expect { connections = load(parents, config: small, page: false, total_count: true) }.to make_sql_queries(3)
+    expect { connections.each(&:nodes) }.to make_sql_queries(3)
     expect(connections.map(&:total_count)).to eq([0, 1, 2, 0, 1])
   end
 
@@ -50,6 +51,33 @@ RSpec.describe GraphQL::NestedConnections::Loader do
     connections = load(posts)
     expect { connections.each(&:total_count) }.to make_sql_queries(1)
     expect(connections.map(&:total_count)).to eq([3, 0, 1])
+  end
+
+  it "takes the count of a parent whose children all fit on the page from the page" do
+    connections = nil
+    sqls = capture_sql { connections = load(posts, total_count: true) }
+    expect(connections.map(&:total_count)).to eq([3, 0, 1])
+    # p3 has 3 comments and a page of 2; the page itself counts the others.
+    expect(sqls.size).to eq(2)
+    expect { load(posts, first: 3, total_count: true) }.to make_sql_queries(1)
+    expect { load(posts, first: nil, last: 3, total_count: true) }.to make_sql_queries(1)
+  end
+
+  it "counts all children, not the ones on this side of a cursor" do
+    cursor = load(posts).first.end_cursor
+    expect(load(posts.first(1), after: cursor, total_count: true).first.total_count).to eq(3)
+  end
+
+  it "loads no page when only the count is wanted, until something asks for it" do
+    connections = nil
+    expect { connections = load(posts, page: false, total_count: true) }.to make_sql_queries(1)
+    expect(connections.map(&:total_count)).to eq([3, 0, 1])
+    expect { expect(connections.map { |c| c.nodes.size }).to eq([2, 0, 1]) }.to make_sql_queries(1)
+  end
+
+  it "links each child to the parent object it was loaded for" do
+    comment = load(posts).first.nodes.first
+    expect { expect(comment.post).to equal(posts.first) }.to make_sql_queries(0)
   end
 
   it "reports each batch through ActiveSupport::Notifications" do

@@ -1,0 +1,122 @@
+# frozen_string_literal: true
+
+module GraphQL
+  module NestedConnections
+    # The pages and counts of one field for a batch of parents. Both load once for the whole batch, when first asked
+    # for, so what the query does not select costs nothing.
+    class Batch
+      attr_reader :target, :context
+
+      def initialize(config, target, plan, cursors, parents, context)
+        @config = config
+        @target = target
+        @plan = plan
+        @after, @before = cursors
+        @parents = parents # { parent key => record }
+        @context = context
+        @base = base_relation
+      end
+
+      def strategy = @config.strategy(target)
+
+      # { parent key => records }, holding one row past the page when there are more in the direction it was read.
+      def rows
+        @rows ||= begin
+          rows = {}
+          slices(@parents.keys).each do |keys|
+            load_rows(Query.page(strategy, @base, target, @plan, @after, @before, keys), rows)
+          end
+          preload(rows.values.flatten)
+          rows
+        end
+      end
+
+      # { parent key => totalCount }. A page that holds all of a parent's children already tells their number.
+      def counts
+        @counts ||= begin
+          counts = @after || @before || @rows.nil? ? {} : complete_pages
+          uncounted = @parents.keys - counts.keys
+          @count_query = uncounted.any?
+          slices(uncounted).each { |keys| load_counts(target.for_parents(@base, keys), counts) }
+          counts
+        end
+      end
+
+      # Whether #counts ran a query.
+      def count_query? = @count_query == true
+
+      # On the other side of a cursor there is always at least the row the cursor points at.
+      def page(key)
+        rows = self.rows.fetch(key, [])
+        nodes = rows.first(@plan.size)
+        more = rows.size > nodes.size
+        return [nodes.reverse, !@before.nil?, !@after.nil? || more] if @plan.backward?
+
+        page = @plan.last ? nodes.last(@plan.last) : nodes
+        [page, !@before.nil? || more, !@after.nil? || page.size < nodes.size]
+      end
+
+      private
+
+      def slices(keys) = keys.each_slice(@config.max_parents_per_query)
+
+      def complete_pages
+        @parents.keys.to_h { |key| [key, rows.fetch(key, []).size] }.select { |_, size| size <= @plan.size }
+      end
+
+      # select_all + instantiate, so the columns the query added are read and dropped instead of becoming attributes.
+      def load_rows(query, rows)
+        result = select_all(query, "Load")
+        result.each do |row|
+          key = target.owner_type.deserialize(row[target.owner_name])
+          record = target.klass.instantiate(row.except(Query::RANK, Target::OWNER), result.column_types)
+          target.link(@parents[key], record)
+          (rows[key] ||= []) << record
+        end
+      end
+
+      def load_counts(relation, counts)
+        select_all(Query.count(relation, target), "Count").rows.each do |key, count|
+          counts[target.owner_type.deserialize(key)] = count
+        end
+      end
+
+      def select_all(relation, name)
+        name = "#{target.klass.name} #{name}"
+        target.klass.with_connection { |connection| connection.select_all(relation.arel, name) }
+      end
+
+      def base_relation
+        node_type = @config.field.type.unwrap
+        node_type = node_type.node_type if node_type.respond_to?(:node_type)
+        scoped = node_type.scope_items(target.relation, context)
+        unless scoped.is_a?(ActiveRecord::Relation)
+          raise ConfigurationError, "#{node_type.graphql_name}.scope_items must return an ActiveRecord::Relation"
+        end
+        if scoped.limit_value || scoped.offset_value
+          raise ConfigurationError, "#{@config.field.path}: a limit or offset would apply to all parents together"
+        end
+
+        normalize(scoped, target.klass)
+      end
+
+      # The page and count queries choose their own columns and order. DISTINCT, GROUP BY and eager loading do not
+      # survive an added column, so such a relation becomes a condition on the primary key.
+      def normalize(relation, klass)
+        plain = relation.unscope(:order, :select)
+        return plain unless relation.distinct_value || relation.group_values.any? || relation.eager_loading?
+
+        associations = relation.preload_values + relation.includes_values + relation.eager_load_values
+        klass.unscoped.where(klass.primary_key => plain.select(klass.arel_table[klass.primary_key]))
+             .preload(associations)
+      end
+
+      def preload(records)
+        associations = @base.preload_values + @base.includes_values
+        return if associations.empty?
+
+        ActiveRecord::Associations::Preloader.new(records: records, associations: associations).call
+      end
+    end
+  end
+end

@@ -4,9 +4,12 @@ module GraphQL
   module NestedConnections
     # Turns the field's arguments into what to load, following graphql-ruby's own connection rules for page size.
     module Planner
-      # At least one of first and last is set. With both, last cuts the page that first took.
-      Plan = Data.define(:first, :last, :after, :before, :total_count) do
-        def initialize(first: nil, last: nil, after: nil, before: nil, total_count: false) = super
+      COUNT_ONLY = %i[total_count __typename].freeze
+
+      # At least one of first and last is set. With both, last cuts the page that first took. page is false when only
+      # totalCount is selected.
+      Plan = Data.define(:first, :last, :after, :before, :page, :total_count) do
+        def initialize(first: nil, last: nil, after: nil, before: nil, page: true, total_count: false) = super
 
         # Only last: rank from the end, so the database can stop after the last rows.
         def backward? = first.nil?
@@ -23,6 +26,7 @@ module GraphQL
           last: (size.call(last) if last),
           after: arguments[:after].presence,
           before: arguments[:before].presence,
+          page: lookahead.selections.any? { |selection| !COUNT_ONLY.include?(selection.name) },
           total_count: lookahead.selects?(:total_count)
         )
       end

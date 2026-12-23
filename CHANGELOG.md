@@ -8,6 +8,8 @@
 
 ### Changed
 
+- Selecting only `totalCount` no longer loads a page, and `totalCount` is not queried for parents whose children all fit on the page
+- Loaded children are linked to their parent record through the inverse association
 - A page after or before a cursor starts reading at the cursor on PostgreSQL instead of filtering out every earlier row
 
 ### Fixed

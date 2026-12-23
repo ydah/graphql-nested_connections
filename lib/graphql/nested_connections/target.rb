@@ -47,6 +47,11 @@ module GraphQL
         relation.joins(klass.arel_table.join(pairs).on(on).join_sources)
       end
 
+      # What parent.comments would do, so that comment.post does not query for the parent again.
+      def link(parent, child)
+        parent.association(@reflection.name).set_inverse_instance(child) unless through?
+      end
+
       # The parents' keys as a query, for LATERAL to join the children to.
       def parents(keys)
         @parent_class.unscoped.where(@parent_key => keys)

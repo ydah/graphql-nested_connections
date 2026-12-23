@@ -1,8 +1,9 @@
 # GraphQL::NestedConnections
 
-Load a connection nested inside a list, such as each post's latest comments, with two SQL queries whatever the
-number of parents: one query for every parent's page, and one `GROUP BY` query for `totalCount`, issued only when
-`totalCount` is selected.
+Load a connection nested inside a list, such as each post's latest comments, with at most two SQL queries whatever the
+number of parents: one query for every parent's page, and one `GROUP BY` query for `totalCount`. Neither runs when the
+GraphQL query does not need it: the count runs only when `totalCount` is selected and some parent has more children
+than the page holds, and selecting `totalCount` alone loads no page.
 
 It works on both graphql-ruby runtimes. On `GraphQL::Execution::Next` the field resolves with `resolve_batch:`; on
 the legacy runtime it batches through `GraphQL::Dataloader`. Both return the same JSON with the same queries.
@@ -49,6 +50,9 @@ end
 
 `posts { comments(first: 10) { totalCount edges { node { body } } } }` now runs one query for the posts, one for
 all their comment pages, and one for all their counts.
+
+Each loaded child is linked to its parent record, as `post.comments` would, so `comment.post` runs no query (when Rails
+knows the inverse association).
 
 ### Options
 
