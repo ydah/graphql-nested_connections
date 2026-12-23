@@ -118,9 +118,37 @@ RSpec.describe "composite keys" do
     expect { GraphQL::NestedConnections.verify!(schema) }.not_to output.to_stderr
   end
 
-  it "rejects going through an association with a composite key" do
-    schema = schema_with(:comments, Types::RecordConnection, association: :posts, parent: Shop, order: {})
-    expect { GraphQL::NestedConnections.verify!(schema) }
-      .to raise_error(GraphQL::NestedConnections::ConfigurationError, /goes through sales, which has a composite key/)
+  # A belongs_to source with one column, a has_many source with two, and a join table with two on both sides.
+  %i[posts refunds listed_sales].product(STRATEGIES - [:lateral]).each do |association, strategy|
+    it "goes through an association with a composite key to #{association} with #{strategy}" do
+      random = Random.new(seed)
+      create_data(random)
+      posts = Array.new(5) { create_post(0) }
+      Sale.find_each { |sale| sale.update!(post_id: posts.sample(random: random).id) }
+      pick = -> { { region: %w[eu us].sample(random: random), sale_number: random.rand(1..40) } }
+      Refund.insert_all(Array.new(60) { pick.call })
+      Listing.insert_all(Array.new(200) { { **pick.call, shop_number: random.rand(1..3) } })
+
+      schema = schema_with(:comments, Types::RecordConnection, association: association, max_page_size: 200, order: {},
+                                                               parent: Shop, strategy: strategy, cursor_scope: :global)
+      expected = Shop.order(:region, :number).map do |shop|
+        relation = shop.public_send(association)
+        relation.sort_by { |record| Array(record.id) }.uniq.map { |record| record.id.to_s }
+      end
+      whole = connections(schema, query)
+      expect(whole.map { |c| c["edges"].map { |edge| edge["node"]["id"] } }).to eq(expected)
+      expect(whole.map { |c| c["totalCount"] }).to eq(expected.map(&:size))
+      expect(connections(schema, query, "last" => 3).map { |c| c["edges"].map { |edge| edge["node"]["id"] } })
+        .to eq(expected.map { |ids| ids.last(3) })
+    end
+  end
+
+  it "resumes at a cursor when the parent's key holds a date" do
+    Day.create!(region: "eu", day: "2026-01-02")
+    3.times { Visit.create!(region: "eu", day: "2026-01-02") }
+    schema = schema_with(:comments, Types::RecordConnection, association: :visits, max_page_size: 50, parent: Day,
+                                                             order: { id: :asc })
+    all = connections(schema, query).first["edges"]
+    expect(connections(schema, query, "after" => all[0]["cursor"]).first["edges"]).to eq(all[1, 2])
   end
 end

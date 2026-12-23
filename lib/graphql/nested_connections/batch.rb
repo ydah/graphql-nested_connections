@@ -70,7 +70,7 @@ module GraphQL
         names = target.owners.map { |owner| owner.name.to_s }
         result.each do |row|
           key = target.owner_key(row.values_at(*names))
-          record = target.klass.instantiate(row.except(Query::RANK, Target::OWNER), result.column_types)
+          record = target.klass.instantiate(row.except(Query::RANK, *target.owner_aliases), result.column_types)
           target.link(@parents[key], record)
           (rows[key] ||= []) << record
         end

@@ -11,11 +11,24 @@ module GraphQL
       def self.encode(context, target, parent_key, record)
         values = target.order.map do |column, _direction|
           value = target.klass.type_for_attribute(column).serialize(record[column])
-          # JSON (and ActiveSupport's Time#as_json) would drop the microseconds.
-          value.is_a?(Time) ? value.utc.iso8601(6) : value
+          value.is_a?(Time) ? time(value) : value
         end
-        context.schema.cursor_encoder.encode(JSON.dump([VERSION, parent_key, *values]), nonce: true)
+        context.schema.cursor_encoder.encode(JSON.dump([VERSION, portable(parent_key), *values]), nonce: true)
       end
+
+      # A parent's key the way a decoded cursor holds it.
+      def self.portable(key)
+        case key
+        when Array then key.map { |value| portable(value) }
+        when Integer, String then key
+        when Time, ActiveSupport::TimeWithZone then time(key)
+        else key.to_s
+        end
+      end
+
+      # JSON (and ActiveSupport's Time#as_json) would drop the microseconds.
+      def self.time(value) = value.utc.iso8601(6)
+      private_class_method :time
 
       def self.decode(context, cursor, target)
         version, parent_key, *values = JSON.parse(context.schema.cursor_encoder.decode(cursor, nonce: true))

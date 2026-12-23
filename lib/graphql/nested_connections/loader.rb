@@ -15,16 +15,18 @@ module GraphQL
         cursors = [plan.after, plan.before].map { |cursor| cursor && CursorCodec.decode(context, cursor, target) }
         owners = config.cursor_scope == :parent ? cursors.compact.map(&:parent_key) : []
         keys = parents.map { |parent| target.parent_key(parent) }
-        loadable = keys.zip(parents).to_h.reject { |key, _| key.nil? || owners.any? { |owner| owner != key } }
+        loadable = keys.zip(parents).to_h.reject { |key, _| key.nil? || foreign_cursor?(owners, key) }
         batch = Batch.new(config, target, plan, cursors, loadable, context)
         load(batch, plan, field: config.field.path, parents: parents.size, strategy: batch.strategy)
 
         keys.map do |key|
-          next GraphQL::ExecutionError.new("Cursor belongs to another parent") if owners.any? { |owner| owner != key }
+          next GraphQL::ExecutionError.new("Cursor belongs to another parent") if foreign_cursor?(owners, key)
 
           PreloadedConnection.new(batch, key)
         end
       end
+
+      def self.foreign_cursor?(owners, key) = owners.any? { |owner| owner != CursorCodec.portable(key) }
 
       def self.load(batch, plan, **payload)
         ActiveSupport::Notifications.instrument(EVENT, payload) do

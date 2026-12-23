@@ -42,6 +42,23 @@ ActiveRecord::Schema.define do
     t.integer :amount, null: false
   end
   add_index :sales, %i[region shop_number amount number]
+  create_table :listings, force: true do |t|
+    t.string :region, null: false, limit: 10
+    t.integer :shop_number, null: false
+    t.integer :sale_number, null: false
+  end
+  create_table :refunds, force: true do |t|
+    t.string :region, null: false, limit: 10
+    t.integer :sale_number, null: false
+  end
+  create_table :days, primary_key: %i[region day], force: true do |t|
+    t.string :region, null: false, limit: 10
+    t.date :day, null: false
+  end
+  create_table :visits, force: true do |t|
+    t.string :region, null: false, limit: 10
+    t.date :day, null: false
+  end
 end
 
 class Post < ActiveRecord::Base
@@ -89,11 +106,30 @@ class Shop < ActiveRecord::Base
   has_many :sales, foreign_key: %i[region shop_number]
   has_many :distinct_sales, -> { distinct }, class_name: "Sale", foreign_key: %i[region shop_number]
   has_many :posts, through: :sales
+  has_many :refunds, through: :sales
+  has_many :listings, foreign_key: %i[region shop_number]
+  has_many :listed_sales, through: :listings, source: :sale
 end
 
 class Sale < ActiveRecord::Base
   self.primary_key = %i[region number]
   belongs_to :post
+  has_many :refunds, foreign_key: %i[region sale_number]
+end
+
+class Listing < ActiveRecord::Base
+  belongs_to :sale, foreign_key: %i[region sale_number]
+end
+
+class Refund < ActiveRecord::Base
+end
+
+class Day < ActiveRecord::Base
+  self.primary_key = %i[region day]
+  has_many :visits, foreign_key: %i[region day]
+end
+
+class Visit < ActiveRecord::Base
 end
 
 module Types

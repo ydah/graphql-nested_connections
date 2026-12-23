@@ -26,7 +26,10 @@ module GraphQL
       def through? = !@through.nil?
 
       # The columns of the page and count queries that tell which parent a row belongs to.
-      def owners = through? ? [Arel::Table.new(PAIRS)[OWNER]] : @owner_columns.map { |name| klass.arel_table[name] }
+      def owners
+        table, names = through? ? [Arel::Table.new(PAIRS), owner_aliases] : [klass.arel_table, @owner_columns]
+        names.map { |name| table[name] }
+      end
 
       # The names the parent's key goes by where it is not in the children's own columns.
       def owner_aliases = @owner_columns.each_index.map { |i| i.zero? ? OWNER : "#{OWNER}#{i}" }
@@ -55,7 +58,8 @@ module GraphQL
         return where_key(relation, @owner_columns, keys) unless through?
 
         pairs = pairs(keys).arel.as(PAIRS)
-        on = klass.arel_table[@source.join_primary_key(klass)].eq(pairs[LINK])
+        links = Array(@source.join_primary_key(klass)).each_with_index
+        on = links.map { |name, i| klass.arel_table[name].eq(pairs["#{LINK}#{i}"]) }.reduce(:and)
         relation.joins(klass.arel_table.join(pairs).on(on).join_sources)
       end
 
@@ -123,7 +127,9 @@ module GraphQL
         relation = relation.where(@through.type => @parent_class.polymorphic_name) if @through.type
         source_type = @reflection.options[:source_type]
         relation = relation.where(@source.foreign_type => source_type) if source_type
-        relation.select(table[@owner_columns.first].as(OWNER), table[@source.join_foreign_key].as(LINK)).distinct
+        owners = @owner_columns.zip(owner_aliases).map { |name, as| table[name].as(as) }
+        links = Array(@source.join_foreign_key).each_with_index.map { |name, i| table[name].as("#{LINK}#{i}") }
+        relation.select(*owners, *links).distinct
       end
 
       def apply_scope(reflection, relation) = reflection.scope ? reflection.scope_for(relation) : relation

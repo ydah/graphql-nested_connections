@@ -77,8 +77,6 @@ module GraphQL
         error!("#{association} has disable_joins, but it needs a join") if reflection.options[:disable_joins]
         steps = [reflection, through, (reflection.source_reflection if through)].compact
         steps.each { |step| verify_scope!(step) }
-        composite = steps.find { |step| step.foreign_key.is_a?(Array) } if through
-        error!("#{association} goes through #{composite.name}, which has a composite key") if composite
       end
 
       def nested_through?(reflection)

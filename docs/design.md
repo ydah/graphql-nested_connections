@@ -80,7 +80,6 @@ v0.1 では次を扱わない。
 - has_many :through と polymorphic な関連（v0.2）
 - 親ごとのオフセット指定
 - ActiveRecord 以外のデータ源（Sequel、外部 API など）
-- 複合の外部キーをまたぐ has_many :through（子の複合主キーと、直接の has_many の複合外部キーは 2026-12-23 に実装）
 - 結果のキャッシュ
 - 件数や存在確認だけを返すフィールド。graphql-sources の ActiveRecordCount と ActiveRecordExists で足りる[6]
 
