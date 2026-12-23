@@ -51,18 +51,20 @@ module GraphQL
 
       # The children with the association's conditions, before they are limited to some parents.
       def relation
-        relation = apply_scope(@reflection, @through ? apply_scope(@source, klass.all) : klass.all)
-        as = @source || @reflection
-        return relation unless as.type
+        relation = scoped
+        return relation unless joint_scope?
 
-        relation.where(as.type => (@through ? @through.klass : @parent_class).polymorphic_name)
+        # #pairs applies the conditions, which need both tables.
+        relation = relation.unscope(:where, :joins, :left_outer_joins, :group, :having)
+        relation.references_values = []
+        relation
       end
 
       def for_parents(relation, keys)
         return where_key(relation, @owner_columns, keys) unless through?
 
         pairs = pairs(keys).arel.as(PAIRS)
-        links = Array(@source.join_primary_key(klass)).each_with_index
+        links = (joint_scope? ? Array(klass.primary_key) : Array(@source.join_primary_key(klass))).each_with_index
         on = links.map { |name, i| klass.arel_table[name].eq(pairs["#{LINK}#{i}"]) }.reduce(:and)
         relation.joins(klass.arel_table.join(pairs).on(on).join_sources)
       end
@@ -107,6 +109,9 @@ module GraphQL
       # Half of that leaves room for scopes.
       def max_parents = (500 if @owner_columns.size > 1 && adapter.match?(/sqlite/i))
 
+      # Active Record compares numbers with the text 'Infinity' on SQLite, and every number is less than a text.
+      def infinity? = adapter.match?(/postg/i)
+
       def indexes
         model = @holder.klass
         model.with_connection { |connection| connection.indexes(model.table_name) }.map { |i| Array(i.columns) }
@@ -136,18 +141,51 @@ module GraphQL
 
       def where_key(relation, columns, keys) = relation.where((columns.one? ? columns.first : columns) => keys)
 
+      # The association's children with its scope and its source's.
+      def scoped
+        relation = apply_scope(@reflection, @through ? apply_scope(@source, klass.all) : klass.all)
+        as = @source || @reflection
+        return relation unless as.type
+
+        relation.where(as.type => (@through ? @through.klass : @parent_class).polymorphic_name)
+      end
+
+      # Whether a scope has a condition on the other table of a through association. Active Record notes the tables that
+      # a Hash condition or #references names.
+      def joint_scope?
+        return @joint_scope if defined?(@joint_scope)
+
+        names = ->(relation, model) { relation.references_values.map(&:to_s).include?(model.table_name) }
+        @joint_scope = through? && @through.klass.table_name != klass.table_name &&
+                       (names.call(scoped, @through.klass) || names.call(through_relation, klass))
+      end
+
+      # The rows of the through table, for all parents.
+      def through_relation = apply_scope(@through, @through.klass.all).unscope(:order, :select, :limit, :offset)
+
       # DISTINCT, because two rows of the through table may link the same parent and child, and a page (and its
       # cursors) must hold a child once.
       def pairs(keys)
         table = @through.klass.arel_table
-        relation = apply_scope(@through, @through.klass.all).unscope(:order, :select, :limit, :offset)
-        relation = where_key(relation, @owner_columns, keys)
+        relation = where_key(through_relation, @owner_columns, keys)
         relation = relation.where(@through.type => @parent_class.polymorphic_name) if @through.type
         source_type = @reflection.options[:source_type]
         relation = relation.where(@source.foreign_type => source_type) if source_type
         owners = @owner_columns.zip(owner_aliases).map { |name, as| table[name].as(as) }
+        return joint_pairs(relation, owners) if joint_scope?
+
         links = Array(@source.join_foreign_key).each_with_index.map { |name, i| table[name].as("#{LINK}#{i}") }
         relation.select(*owners, *links).distinct
+      end
+
+      def joint_pairs(through, owners)
+        table = @through.klass.arel_table
+        columns = Array(@source.join_primary_key(klass)).zip(Array(@source.join_foreign_key))
+        on = columns.map { |child, link| klass.arel_table[child].eq(table[link]) }.reduce(:and)
+        links = Array(klass.primary_key).each_with_index.map { |name, i| klass.arel_table[name].as("#{LINK}#{i}") }
+        plain = [scoped, through].map { |relation| relation.unscope(:order, :select, :includes, :eager_load, :preload) }
+        plain.first.joins(klass.arel_table.join(table).on(on).join_sources).merge(plain.last)
+             .select(*owners, *links).distinct
       end
 
       def apply_scope(reflection, relation) = reflection.scope ? reflection.scope_for(relation) : relation

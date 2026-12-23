@@ -3,6 +3,7 @@
 ### Added
 
 - `last` and `before`
+- Scopes of a `has_many :through` with conditions on the through table, such as `where(taggings: { hidden: false })`
 - `has_many :through` (including `source_type:`) and polymorphic `has_many ... as:` associations
 - Composite primary and foreign keys
 - `NestedConnections/UnbatchedConnection`, a RuboCop cop that finds connection fields that run a query for every parent
@@ -22,6 +23,7 @@
 - Paging by a column with a custom type, a `serialize` column or an enum no longer skips or repeats rows, and neither does a `time` with a fraction of a second
 - A foreign key whose type differs from the parent's key, such as a polymorphic id that is a string, matches its parent
 - Tables named like a SQL keyword or with a schema work with `:window`
+- Paging past an infinite number or time on PostgreSQL
 - A cursor with a number too large for its column or a NUL character is an `Invalid cursor` instead of an exception
 - A `limit` in the scope of a through association is ignored, as Active Record does, and `readonly` and `strict_loading` are kept
 - `nested_connection` and `top_n` work on interfaces with `Execution::Next`

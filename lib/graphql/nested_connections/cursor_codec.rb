@@ -5,12 +5,15 @@ module GraphQL
     # A cursor is ["nc1", parent key, order values..., primary key], encoded with the schema's cursor_encoder.
     module CursorCodec
       VERSION = "nc1"
+      INFINITY = "infinity" # JSON has no infinite numbers, but PostgreSQL has, also as times
 
       Cursor = Data.define(:parent_key, :values)
 
       def self.encode(context, target, parent_key, record)
         values = target.order.map do |column, _direction|
           value = target.klass.type_for_attribute(column).serialize(record[column])
+          next { INFINITY => value <=> 0 } if value.is_a?(Float) && value.infinite?
+
           value.acts_like?(:time) ? time(value) : value # the value of a time column is not a Time
         end
         context.schema.cursor_encoder.encode(JSON.dump([VERSION, portable(parent_key), *values]), nonce: true)
@@ -39,6 +42,8 @@ module GraphQL
         raise invalid if values.any? { |value| value.is_a?(String) && value.include?("\0") }
 
         values = target.order.zip(values).map do |(column, _), value|
+          next Float::INFINITY * value.fetch(INFINITY) if value.is_a?(Hash) && target.infinity?
+
           type = target.klass.type_for_attribute(column)
           type.deserialize(value).tap { |decoded| type.serialize(decoded) } # raises for a number the column cannot hold
         end

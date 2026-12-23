@@ -109,6 +109,17 @@ RSpec.describe "models" do
     expect(codec.decode(context, codec.encode(context, target, 1, toy), target).values).to eq([toy.opens_at])
   end
 
+  it "pages past infinite times" do
+    skip "only PostgreSQL has them" unless STRATEGIES.include?(:lateral)
+    post = create_post(2)
+    ends = [Float::INFINITY, Float::INFINITY, -Float::INFINITY, -Float::INFINITY, Float::INFINITY]
+    ends.each { |time| Comment.create!(post: post, created_at: time) }
+    %i[asc desc].each do |direction|
+      schema = schema_with(:records, Types::RecordConnection, association: :comments, order: { created_at: direction })
+      expect(all_pages(schema, query)).to eq(Comment.order(created_at: direction, id: direction).ids)
+    end
+  end
+
   it "refuses to order by a column whose value a cursor cannot hold" do
     expect { config(:toys, :auto, order: { digest: :asc }).target(Animal) }
       .to raise_error(GraphQL::NestedConnections::ConfigurationError, /cannot hold the exact value of toys.digest/)

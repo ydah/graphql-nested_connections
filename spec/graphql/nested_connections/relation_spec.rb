@@ -56,6 +56,27 @@ RSpec.describe "relations with their own clauses" do
     expect(result.map { |post| post["tags"]["nodes"].map { |tag| tag["id"].to_i } }).to eq([tags.map(&:id)] * 2)
   end
 
+  it "applies conditions that need both tables of a through association" do
+    Post.has_many :shown_tags, -> { where(taggings: { hidden: false }) }, through: :taggings, source: :tag
+    Post.has_many :early_tags, -> { where("taggings.tag_id < tags.id + 1 AND tags.name < 'c'").references(:taggings) },
+                  through: :taggings, source: :tag
+    Post.has_many :a_taggings, -> { includes(:tag).where(tags: { name: "a" }) }, class_name: "Tagging"
+    Post.has_many :a_tags, through: :a_taggings, source: :tag
+    tags = %w[a b c].map { |name| Tag.create!(name: name) }
+    Post.order(:id).each_with_index do |post, i|
+      tags.each_with_index { |tag, n| Tagging.create!(post: post, tag: tag, hidden: n == i) }
+      Tagging.create!(post: post, tag: tags.last)
+    end
+    %i[shown_tags early_tags a_tags].each do |association|
+      schema = schema_with(:tags, Types::RecordConnection, association: association, order: { id: :asc })
+      result = schema.execute("{ posts { tags { totalCount nodes { id } } } }").to_h["data"]["posts"]
+      result = result.map { |post| post["tags"] }
+      expected = Post.order(:id).map { |post| post.public_send(association).distinct.map(&:id).sort }
+      expect(result.map { |page| page["nodes"].map { |tag| tag["id"].to_i } }).to eq(expected), association.to_s
+      expect(result.map { |page| page["totalCount"] }).to eq(expected.map(&:size))
+    end
+  end
+
   it "loads full records whatever the scope selects" do
     expect(load(:narrow_comments, query)).to eq(both)
   end
