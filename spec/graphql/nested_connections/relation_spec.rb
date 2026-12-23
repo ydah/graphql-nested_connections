@@ -33,6 +33,29 @@ RSpec.describe "relations with their own clauses" do
     expect(load(:ordered_comments, query)).to eq(both)
   end
 
+  it "marks the records as the scope says" do
+    Post.has_many :frozen_comments, -> { readonly.strict_loading }, class_name: "Comment"
+    Post.has_many :distinct_frozen_comments, -> { distinct.readonly.strict_loading }, class_name: "Comment"
+    context = GraphQL::Query.new(AppSchema, "{ __typename }").context
+    %i[frozen_comments distinct_frozen_comments].each do |association|
+      post_type = schema_with(association: association).query.fields["posts"].type.unwrap
+      config = post_type.nested_connection_configs[:comments]
+      plan = GraphQL::NestedConnections::Planner::Plan.new(first: 1)
+      comment = GraphQL::NestedConnections::Loader.call(config, [Post.first], context, plan).first.nodes.first
+      expect([comment.readonly?, comment.strict_loading?]).to eq([true, true])
+    end
+  end
+
+  it "ignores a limit of the association it goes through, as Active Record does" do
+    Post.has_many :first_taggings, -> { order(:id).limit(1) }, class_name: "Tagging"
+    Post.has_many :first_tags, through: :first_taggings, source: :tag
+    tags = %w[x y].map { |name| Tag.create!(name: name) }
+    Post.order(:id).each { |post| tags.each { |tag| Tagging.create!(post: post, tag: tag) } }
+    schema = schema_with(:tags, Types::RecordConnection, association: :first_tags, order: { id: :asc })
+    result = schema.execute("{ posts { tags { nodes { id } } } }").to_h["data"]["posts"]
+    expect(result.map { |post| post["tags"]["nodes"].map { |tag| tag["id"].to_i } }).to eq([tags.map(&:id)] * 2)
+  end
+
   it "loads full records whatever the scope selects" do
     expect(load(:narrow_comments, query)).to eq(both)
   end

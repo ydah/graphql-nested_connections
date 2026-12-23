@@ -11,7 +11,7 @@ module GraphQL
       def self.encode(context, target, parent_key, record)
         values = target.order.map do |column, _direction|
           value = target.klass.type_for_attribute(column).serialize(record[column])
-          value.is_a?(Time) ? time(value) : value
+          value.acts_like?(:time) ? time(value) : value # the value of a time column is not a Time
         end
         context.schema.cursor_encoder.encode(JSON.dump([VERSION, portable(parent_key), *values]), nonce: true)
       end
@@ -20,7 +20,8 @@ module GraphQL
       def self.portable(key)
         case key
         when Array then key.map { |value| portable(value) }
-        when Integer, String then key
+        when Integer then key
+        when String then key.encoding == Encoding::BINARY ? key.unpack1("H*") : key
         when Time, ActiveSupport::TimeWithZone then time(key)
         else key.to_s
         end
@@ -34,8 +35,12 @@ module GraphQL
         version, parent_key, *values = JSON.parse(context.schema.cursor_encoder.decode(cursor, nonce: true))
         raise invalid unless version == VERSION && values.size == target.order.size
 
+        # PostgreSQL takes no string with a NUL character.
+        raise invalid if values.any? { |value| value.is_a?(String) && value.include?("\0") }
+
         values = target.order.zip(values).map do |(column, _), value|
-          target.klass.type_for_attribute(column).cast(value)
+          type = target.klass.type_for_attribute(column)
+          type.deserialize(value).tap { |decoded| type.serialize(decoded) } # raises for a number the column cannot hold
         end
         raise invalid if values.any?(nil)
 

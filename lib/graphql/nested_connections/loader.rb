@@ -6,12 +6,20 @@ module GraphQL
     # in the parents' order.
     module Loader
       def self.call(config, parents, context, plan)
-        return [] if parents.empty?
         unless parents.all?(ActiveRecord::Base)
           raise ConfigurationError, "#{config.field.path}: parents must be ActiveRecord records"
         end
 
-        target = config.target(parents.first.class)
+        # One GraphQL type may stand for several models, each with an association of its own.
+        connections = Array.new(parents.size)
+        parents.each_index.group_by { |i| config.target(parents[i].class) }.each do |target, indexes|
+          loaded = load_target(config, target, parents.values_at(*indexes), context, plan)
+          indexes.zip(loaded) { |i, connection| connections[i] = connection }
+        end
+        connections
+      end
+
+      def self.load_target(config, target, parents, context, plan)
         cursors = [plan.after, plan.before].map { |cursor| cursor && CursorCodec.decode(context, cursor, target) }
         owners = config.cursor_scope == :parent ? cursors.compact.map(&:parent_key) : []
         keys = parents.map { |parent| target.parent_key(parent) }

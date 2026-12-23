@@ -17,7 +17,7 @@ module GraphQL
                             strategy: strategy)
         nested_connection_configs[field.original_name] = config
 
-        define_singleton_method(batch_method) do |objects, context, lookahead:, **|
+        define_batch_method(batch_method) do |objects, context, lookahead:, **|
           Loader.call(config, objects, context, Planner.plan(lookahead, context))
         end
         define_method(field.method_sym) do |lookahead:, **|
@@ -35,13 +35,20 @@ module GraphQL
         nested_connection_configs[field.original_name] = config
         plan = Planner::Plan.new(first: limit)
 
-        define_singleton_method(batch_method) do |objects, context, **|
+        define_batch_method(batch_method) do |objects, context, **|
           Loader.call(config, objects, context, plan).map(&:nodes)
         end
         define_method(field.method_sym) do |**|
           dataload(Source, config, plan, context, object).nodes
         end
         field
+      end
+
+      private
+
+      # The object type resolves the field, also when an interface defines it.
+      def define_batch_method(name, &)
+        is_a?(Class) ? define_singleton_method(name, &) : resolver_methods { define_method(name, &) }
       end
     end
   end

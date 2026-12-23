@@ -27,7 +27,12 @@ module GraphQL
       end
 
       def target(parent_class)
-        @targets[parent_class] ||= build_target(parent_class)
+        @targets[parent_class] ||= begin
+          base = parent_class.base_class
+          inherited = base != parent_class && [base, parent_class].map { |c| c.reflect_on_association(association) }
+          # Parents of several STI classes load together, unless a class has an association of its own.
+          inherited && inherited.first.equal?(inherited.last) ? target(base) : build_target(parent_class)
+        end
       end
 
       # :window, :lateral or :union.
@@ -99,8 +104,17 @@ module GraphQL
           definition = klass.columns_hash[column]
           error!("#{klass.table_name}.#{column} does not exist") unless definition
           error!("order column #{klass.table_name}.#{column} must be NOT NULL") if definition.null
+          if inexact?(klass, definition)
+            error!("a cursor cannot hold the exact value of #{klass.table_name}.#{column} (#{definition.sql_type})")
+          end
         end
         columns.to_a
+      end
+
+      # Single precision: the database compares the digits it printed as a double, and they are not equal.
+      def inexact?(klass, column)
+        column.type == :binary ||
+          (column.sql_type.match?(/\A(real|float)/i) && !klass.with_connection(&:adapter_name).match?(/sqlite/i))
       end
 
       def warn_missing_index(target)

@@ -6,6 +6,7 @@ module GraphQL
     module Query
       RANK = "__nc_rn"
       COUNT = "__nc_count"
+      PAGE = "__nc_page"
       REVERSE = { asc: :desc, desc: :asc }.freeze
 
       def self.page(strategy, base, target, plan, after, before, keys)
@@ -22,10 +23,9 @@ module GraphQL
         window = Arel::Nodes::Window.new.partition(target.owners).order(*order_nodes(table, order))
         rank = Arel::Nodes::NamedFunction.new("ROW_NUMBER", []).over(window).as(RANK)
         columns = [table[Arel.star], *(target.owners if target.through?), rank]
-        target.klass.unscoped
-              .from(target.for_parents(base, keys).select(columns), target.klass.table_name)
-              .where(table[RANK].lteq(limit))
-              .order(*target.owners.map { |owner| table[owner.name].asc }, table[RANK].asc)
+        page = Arel::Table.new(PAGE)
+        pages(target, target.for_parents(base, keys).select(columns), PAGE)
+          .where(page[RANK].lteq(limit)).order(page[RANK].asc)
       end
 
       # Runs one LIMIT per parent, so an index on the parent's key and the order stops after the page.
@@ -33,7 +33,7 @@ module GraphQL
         parents = Arel::Table.new("__nc_parents")
         same_key = target.owners.zip(target.owner_aliases).map { |owner, name| owner.eq(parents[name]) }.reduce(:and)
         children = limited(base.where(same_key), target, order, limit)
-        limited_pages("(#{target.parents(keys).to_sql}) __nc_parents CROSS JOIN LATERAL (#{children}) __nc_page",
+        limited_pages("(#{target.parents(keys).to_sql}) __nc_parents CROSS JOIN LATERAL (#{children}) #{PAGE}",
                       target, order)
       end
 
@@ -41,7 +41,7 @@ module GraphQL
       # order only when the parent's key is a constant.
       def self.union(base, target, order, limit, keys)
         pages = keys.map { |key| "(#{limited(target.for_parents(base, [key]), target, order, limit)})" }
-        limited_pages("(#{pages.join(" UNION ALL ")}) __nc_page", target, order)
+        limited_pages("(#{pages.join(" UNION ALL ")}) #{PAGE}", target, order)
       end
 
       def self.limited(relation, target, order, limit)
@@ -51,9 +51,15 @@ module GraphQL
       end
 
       def self.limited_pages(from, target, order)
-        page = Arel::Table.new("__nc_page")
-        target.klass.unscoped.from(from).select(page[Arel.star])
-              .order(*target.owners.map { |owner| page[owner.name].asc }, *order_nodes(page, order))
+        pages(target, from).order(*order_nodes(Arel::Table.new(PAGE), order))
+      end
+
+      # The pages one after another. The inner query has the condition on the type of an STI class already, and this one
+      # has no table of that name.
+      def self.pages(target, *from)
+        page = Arel::Table.new(PAGE)
+        target.klass.unscoped.unscope(where: target.klass.inheritance_column).from(*from).select(page[Arel.star])
+              .order(*target.owners.map { |owner| page[owner.name].asc })
       end
 
       def self.order_nodes(table, order) = order.map { |column, direction| table[column].public_send(direction) }

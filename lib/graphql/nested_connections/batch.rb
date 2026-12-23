@@ -68,10 +68,17 @@ module GraphQL
       def load_rows(query, rows)
         result = select_all(query, "Load")
         names = target.owners.map { |owner| owner.name.to_s }
+        # Like Active Record's own queries: the database's types are only for columns the model does not know.
+        types = result.column_types.except(*target.klass.attribute_types.keys)
         result.each do |row|
           key = target.owner_key(row.values_at(*names))
-          record = target.klass.instantiate(row.except(Query::RANK, *target.owner_aliases), result.column_types)
-          target.link(@parents[key], record)
+          # The database may match a key that differs, for example in case. Like preload, that is not a child.
+          next unless (parent = @parents[key])
+
+          record = target.klass.instantiate(row.except(Query::RANK, *target.owner_aliases), types)
+          record.readonly! if @base.readonly_value
+          record.strict_loading! if @base.strict_loading_value
+          target.link(parent, record)
           (rows[key] ||= []) << record
         end
       end
@@ -114,6 +121,7 @@ module GraphQL
         end
         key = Array(klass.primary_key).map { |column| klass.arel_table[column] }
         klass.unscoped.where(Arel::Nodes::Grouping.new(key).in(plain.select(*key).arel)).preload(associations)
+             .readonly(relation.readonly_value).strict_loading(relation.strict_loading_value)
       end
 
       def preload(records)

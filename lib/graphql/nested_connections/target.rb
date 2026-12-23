@@ -40,9 +40,13 @@ module GraphQL
         key(values) unless values.any?(nil)
       end
 
-      # The key of the parent a row belongs to, from the owner columns' values as the database returned them.
+      # The key of the parent a row belongs to, from the owner columns' values as the database returned them. The column
+      # may have another type than the parent's key, as a polymorphic id that is a string.
       def owner_key(values)
-        key(@owner_columns.zip(values).map { |name, value| @holder.klass.type_for_attribute(name).deserialize(value) })
+        key(values.zip(key_types).map do |value, (type, parent_type)|
+          value = type.deserialize(value)
+          type == parent_type ? value : parent_type.cast(value)
+        end)
       end
 
       # The children with the association's conditions, before they are limited to some parents.
@@ -91,6 +95,8 @@ module GraphQL
         when :lateral
           if !adapter.match?(/postg/i) then "needs PostgreSQL"
           elsif through? then "cannot go through another association"
+          elsif key_types.any? { |types| types.map(&:type).uniq.size > 1 }
+            "needs the foreign key and the parent's key to have the same type"
           elsif @parent_class.connection_specification_name != klass.connection_specification_name
             "needs the parents and the children in one database"
           end
@@ -115,6 +121,13 @@ module GraphQL
 
       private
 
+      # [type of the column that holds the parent's key, type of the key in the parent's own table], for every column.
+      def key_types
+        @key_types ||= @owner_columns.zip(@parent_columns).map do |owner, parent|
+          [@holder.klass.type_for_attribute(owner), @parent_class.type_for_attribute(parent)]
+        end
+      end
+
       def adapter = klass.with_connection(&:adapter_name)
 
       def holder_keys = [@holder.type, *@owner_columns].compact
@@ -127,7 +140,7 @@ module GraphQL
       # cursors) must hold a child once.
       def pairs(keys)
         table = @through.klass.arel_table
-        relation = apply_scope(@through, @through.klass.all).unscope(:order, :select)
+        relation = apply_scope(@through, @through.klass.all).unscope(:order, :select, :limit, :offset)
         relation = where_key(relation, @owner_columns, keys)
         relation = relation.where(@through.type => @parent_class.polymorphic_name) if @through.type
         source_type = @reflection.options[:source_type]

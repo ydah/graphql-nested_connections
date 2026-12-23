@@ -16,6 +16,15 @@
 
 ### Fixed
 
+- Records have the attribute types of their model. `encrypts` columns came back as ciphertext, enums as numbers, and `serialize` columns as text, on PostgreSQL and with activerecord 8.1
+- Parents of several models or STI classes behind one GraphQL type each get the children of their own association. They got the children of the first parent's
+- Children of an STI subclass load with `:lateral` and `:union`, which raised a SQL error
+- Paging by a column with a custom type, a `serialize` column or an enum no longer skips or repeats rows, and neither does a `time` with a fraction of a second
+- A foreign key whose type differs from the parent's key, such as a polymorphic id that is a string, matches its parent
+- Tables named like a SQL keyword or with a schema work with `:window`
+- A cursor with a number too large for its column or a NUL character is an `Invalid cursor` instead of an exception
+- A `limit` in the scope of a through association is ignored, as Active Record does, and `readonly` and `strict_loading` are kept
+- `nested_connection` and `top_n` work on interfaces with `Execution::Next`
 - An empty `after` counts as no cursor, as in graphql-ruby, instead of returning `Invalid cursor`
 - An association scope or `scope_items` with `order` no longer breaks `totalCount` on PostgreSQL and MySQL
 - An association scope or `scope_items` with `limit` or `offset` raises `ConfigurationError` instead of silently dropping other parents' children

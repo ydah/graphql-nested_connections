@@ -59,7 +59,28 @@ ActiveRecord::Schema.define do
     t.string :region, null: false, limit: 10
     t.date :day, null: false
   end
+  create_table :animals, force: true do |t|
+    t.string :type
+  end
+  create_table :toys, force: true do |t|
+    t.references :animal, null: false
+    t.string :type
+    t.boolean :hidden, null: false, default: false
+    t.integer :status, null: false, default: 0
+    t.integer :price, null: false, default: 0
+    t.time :opens_at, precision: 6
+    t.text :settings
+    t.text :secret
+    t.binary :digest, limit: 32, null: false, default: ""
+  end
+  create_table :order, force: true do |t|
+    t.string :record_type, null: false
+    t.string :record_id, null: false
+  end
+  add_index :order, %i[record_id record_type]
 end
+
+ActiveRecord::Encryption.configure(primary_key: "p" * 32, deterministic_key: "d" * 32, key_derivation_salt: "s" * 32)
 
 class Post < ActiveRecord::Base
   has_many :comments
@@ -130,6 +151,40 @@ class Day < ActiveRecord::Base
 end
 
 class Visit < ActiveRecord::Base
+end
+
+class CentsType < ActiveRecord::Type::Value
+  def cast(dollars) = dollars && Float(dollars)
+  def serialize(dollars) = dollars && (dollars * 100).round
+  def deserialize(cents) = cents && (Integer(cents) / 100.0)
+end
+
+class Animal < ActiveRecord::Base
+  has_many :toys, foreign_key: :animal_id
+  has_many :balls, foreign_key: :animal_id
+  has_many :order_lines, as: :record
+end
+
+class Dog < Animal
+end
+
+class Cat < Animal
+  has_many :toys, -> { where(hidden: false) }, foreign_key: :animal_id
+end
+
+class Toy < ActiveRecord::Base
+  enum :status, { draft: 0, sold: 1 }
+  attribute :price, CentsType.new
+  serialize :settings, coder: YAML
+  encrypts :secret
+end
+
+class Ball < Toy
+end
+
+class OrderLine < ActiveRecord::Base
+  self.table_name = "order"
+  belongs_to :record, polymorphic: true
 end
 
 module Types

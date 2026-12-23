@@ -35,14 +35,18 @@ RSpec.describe GraphQL::NestedConnections::CursorCodec do
     [Base64.urlsafe_encode64("{}"), "not an array"],
     [nil, "a different version"],
     [nil, "the wrong number of values"],
-    [nil, "an uncastable value"]
+    [nil, "an uncastable value"],
+    [nil, "a number too large for its column"],
+    [nil, "a string with a NUL character"]
   ].each_with_index do |(cursor, description), index|
     it "rejects a cursor that is #{description}" do
       cursor ||= [
         nil, nil, nil,
         encode_raw(["nc0", 1, "2026-01-01T00:00:00Z", 1]),
         encode_raw(["nc1", 1, 1]),
-        encode_raw(["nc1", 1, "not a time", 1])
+        encode_raw(["nc1", 1, "not a time", 1]),
+        encode_raw(["nc1", 1, "2026-01-01T00:00:00Z", 10**30]),
+        encode_raw(["nc1", 1, "2026-01-01T00:00:00Z\0", 1])
       ][index]
       expect { codec.decode(context, cursor, target) }.to raise_error(GraphQL::ExecutionError, "Invalid cursor")
     end
