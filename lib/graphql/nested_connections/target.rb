@@ -86,7 +86,6 @@ module GraphQL
 
       # Why the strategy cannot work here, or nil.
       def obstacle(strategy)
-        adapter = klass.with_connection(&:adapter_name)
         case strategy
         when :union then "needs PostgreSQL or MySQL" unless adapter.match?(/postg|mysql|trilogy/i)
         when :lateral
@@ -97,6 +96,10 @@ module GraphQL
           end
         end
       end
+
+      # SQLite allows expressions 1000 levels deep, and Active Record's condition on several columns takes one per key.
+      # Half of that leaves room for scopes.
+      def max_parents = (500 if @owner_columns.size > 1 && adapter.match?(/sqlite/i))
 
       def indexes
         model = @holder.klass
@@ -111,6 +114,8 @@ module GraphQL
       end
 
       private
+
+      def adapter = klass.with_connection(&:adapter_name)
 
       def holder_keys = [@holder.type, *@owner_columns].compact
 

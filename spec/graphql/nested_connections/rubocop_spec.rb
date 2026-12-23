@@ -32,7 +32,7 @@ RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
         field :replies, Types::ReplyType.connection_type, resolver_method: :load_replies
         ^^^^^ #{message}
 
-        def comments = object.comments.order(:id)
+        def comments = @object.comments.order(:id)
 
         def load_replies
           Reply.where(post_id: object.id)
@@ -55,6 +55,18 @@ RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
         field(*args)
 
         def shares = dataload(Sources::Shares, object.id)
+
+        field :tags, Types::TagType.connection_type do
+          argument :query, String
+        end
+        private def tags(query:) = Loaders::ForeignKey.for(Tag, :post_id).load(object.id)
+
+        with_options null: false do
+          field :votes, Types::VoteType.connection_type
+        end
+        def votes = dataload_association(:votes)
+
+        field :views, Types::ViewType.connection_type, resolver_method: RESOLVER
       end
 
       class QueryType < BaseObject

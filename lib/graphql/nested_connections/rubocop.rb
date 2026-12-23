@@ -17,7 +17,8 @@ module RuboCop
       #   # good
       #   nested_connection :comments, Types::CommentType.connection_type, order: { created_at: :desc }
       #
-      # It sees one class body at a time: a resolver method that is inherited or included counts as missing.
+      # It sees one class body at a time: a resolver method that is inherited or included counts as missing. A type
+      # given in the field's block is not seen.
       class UnbatchedConnection < Base
         MSG = "This connection runs a query for every parent. Use `nested_connection` or `resolve_batch:`."
         RESTRICT_ON_SEND = %i[field].freeze
@@ -32,10 +33,10 @@ module RuboCop
         PATTERN
 
         # @!method reads_object?(node)
-        def_node_search :reads_object?, "(call (send nil? :object) !:[] ...)"
+        def_node_search :reads_object?, "(call {(send nil? :object) (ivar :@object)} !:[] ...)"
 
         # @!method batched?(node)
-        def_node_search :batched?, "(send _ /\\Adataload/ ...)"
+        def_node_search :batched?, "{(send _ /\\Adataload/ ...) (send _ {:load :load_many} _ ...)}"
 
         def on_send(node)
           name, type = *node.arguments
@@ -62,13 +63,26 @@ module RuboCop
         def per_parent?(node, name, options)
           return true if options[:method]
 
-          definition = definition(node, (options[:resolver_method] || name).value.to_sym)
+          resolver = options[:resolver_method] || name
+          return false unless resolver.type?(:sym, :str)
+
+          definition = definition(node, resolver.value.to_sym)
           definition.nil? || (reads_object?(definition) && !batched?(definition))
         end
 
+        # Looks through blocks such as with_options up to the class.
         def definition(node, name)
-          body = node.each_ancestor(:class, :module, :block).first&.body or return
-          (body.begin_type? ? body.children : [body]).find { |child| child.def_type? && child.method?(name) }
+          scopes = node.each_ancestor(:class, :module, :any_block).to_a
+          last = scopes.index { |scope| !scope.any_block_type? } || -1
+          scopes[..last].flat_map { |scope| statements(scope.body) }.find { |child| child.method?(name) }
+        end
+
+        # The methods defined in a body, including those after private.
+        def statements(body)
+          return [] unless body
+
+          (body.begin_type? ? body.children : [body]).flat_map { |child| child.send_type? ? child.arguments : child }
+                                                     .select(&:def_type?)
         end
       end
     end

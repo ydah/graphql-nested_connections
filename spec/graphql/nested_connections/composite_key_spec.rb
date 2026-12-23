@@ -143,6 +143,13 @@ RSpec.describe "composite keys" do
     end
   end
 
+  it "loads more parents than SQLite takes composite keys in one query" do
+    Shop.insert_all(Array.new(1100) { |i| { region: "eu", number: i + 1 } })
+    schema = schema_with(:comments, Types::RecordConnection, association: :sales, max_page_size: 5, order: {},
+                                                             parent: Shop)
+    expect(connections(schema, query).size).to eq(1100)
+  end
+
   it "resumes at a cursor when the parent's key holds a date" do
     Day.create!(region: "eu", day: "2026-01-02")
     3.times { Visit.create!(region: "eu", day: "2026-01-02") }
