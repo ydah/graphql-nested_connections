@@ -56,7 +56,7 @@ all their comment pages, and one for all their counts.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `association:` | the field name | A direct `has_many` on the parent model |
+| `association:` | the field name | A direct `has_many` on the parent model. Its scope applies, except that `order:` replaces the scope's order; a scope with `limit` or `offset` raises `ConfigurationError` |
 | `order:` | `{}` | Columns and directions. The primary key is appended when missing, so the order is unique. Every column must be `NOT NULL` |
 | `cursor_scope:` | `:parent` | `:parent` applies an `after` cursor only to the parent it came from and returns an error for the others. `:global` applies it to every parent |
 | `max_parents_per_query:` | `1000` | Parents per `IN (...)` list; larger batches run one page query (and one count query) per slice |

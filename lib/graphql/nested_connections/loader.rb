@@ -21,8 +21,10 @@ module GraphQL
                     count_query: plan.total_count }
 
         ActiveSupport::Notifications.instrument(EVENT, payload) do
-          pages = slices.flat_map { |ids| load_page(base.where(target.foreign_key => ids), target, plan.first, cursor) }
-                        .group_by { |record| record[target.foreign_key] }
+          records = slices.flat_map do |ids|
+            load_page(base.where(target.foreign_key => ids), target, plan.first, cursor)
+          end
+          pages = preload(records, base).group_by { |record| record[target.foreign_key] }
           payload[:rows] = pages.sum { |_, records| records.size }
           counts = lazy_counts(base, target, slices)
           counts.call if plan.total_count
@@ -45,9 +47,33 @@ module GraphQL
         node_type = config.field.type.unwrap
         node_type = node_type.node_type if node_type.respond_to?(:node_type)
         scoped = node_type.scope_items(relation, context)
-        return scoped if scoped.is_a?(ActiveRecord::Relation)
+        unless scoped.is_a?(ActiveRecord::Relation)
+          raise ConfigurationError, "#{node_type.graphql_name}.scope_items must return an ActiveRecord::Relation"
+        end
+        if scoped.limit_value || scoped.offset_value
+          raise ConfigurationError, "#{config.field.path}: a limit or offset would apply to all parents together"
+        end
 
-        raise ConfigurationError, "#{node_type.graphql_name}.scope_items must return an ActiveRecord::Relation"
+        normalize(scoped, target.klass)
+      end
+
+      # The page and count queries choose their own columns and order. DISTINCT, GROUP BY and eager loading do not
+      # survive an added column, so such a relation becomes a condition on the primary key.
+      def self.normalize(relation, klass)
+        plain = relation.unscope(:order, :select)
+        return plain unless relation.distinct_value || relation.group_values.any? || relation.eager_loading?
+
+        associations = relation.preload_values + relation.includes_values + relation.eager_load_values
+        klass.unscoped.where(klass.primary_key => plain.select(klass.arel_table[klass.primary_key]))
+             .preload(associations)
+      end
+
+      def self.preload(records, relation)
+        associations = relation.preload_values + relation.includes_values
+        return records if associations.empty?
+
+        ActiveRecord::Associations::Preloader.new(records: records, associations: associations).call
+        records
       end
 
       # select_all + instantiate, so the ranking column is read and dropped instead of becoming an attribute.
