@@ -16,16 +16,16 @@ module GraphQL
         keys = parents.map { |parent| parent[target.parent_key] }
         owners = config.cursor_scope == :parent ? [after, before].compact.map(&:parent_key) : []
         mismatched = ->(key) { owners.any? { |owner| owner != key } }
-        slices = keys.reject(&mismatched).uniq.each_slice(config.max_parents_per_query).to_a
+        slices = keys.compact.reject(&mismatched).uniq.each_slice(config.max_parents_per_query).to_a
         base = base_relation(config, target, context)
         payload = { field: config.field.path, parents: parents.size, strategy: config.strategy,
                     count_query: plan.total_count }
 
         ActiveSupport::Notifications.instrument(EVENT, payload) do
-          records = slices.flat_map do |ids|
-            load_page(Query.page(base.where(target.foreign_key => ids), target, plan, after, before), target)
-          end
-          pages = preload(records, base).group_by { |record| record[target.foreign_key] }
+          pages = slices.map { |ids| target.for_parents(base, ids) }
+                        .map { |relation| load_page(Query.page(relation, target, plan, after, before), target) }
+                        .reduce({}, :merge)
+          preload(pages.values.flatten, base)
           payload[:rows] = pages.sum { |_, records| records.size }
           counts = lazy_counts(base, target, slices)
           counts.call if plan.total_count
@@ -54,11 +54,9 @@ module GraphQL
       end
 
       def self.base_relation(config, target, context)
-        relation = target.klass.all
-        relation = target.reflection.scope_for(relation) if target.reflection.scope
         node_type = config.field.type.unwrap
         node_type = node_type.node_type if node_type.respond_to?(:node_type)
-        scoped = node_type.scope_items(relation, context)
+        scoped = node_type.scope_items(target.relation, context)
         unless scoped.is_a?(ActiveRecord::Relation)
           raise ConfigurationError, "#{node_type.graphql_name}.scope_items must return an ActiveRecord::Relation"
         end
@@ -88,12 +86,15 @@ module GraphQL
         records
       end
 
-      # select_all + instantiate, so the ranking column is read and dropped instead of becoming an attribute.
+      # Returns { parent key => records }. select_all + instantiate, so the columns the query added are read and dropped
+      # instead of becoming attributes.
       def self.load_page(page, target)
-        result = target.klass.with_connection do |connection|
-          connection.select_all(page.arel, "#{target.klass.name} Load")
+        added = [Query::RANK, Target::OWNER]
+        result = select_all(page, target, "Load")
+        result.each_with_object({}) do |row, pages|
+          key = target.owner_type.deserialize(row[target.owner_name])
+          (pages[key] ||= []) << target.klass.instantiate(row.except(*added), result.column_types)
         end
-        result.map { |row| target.klass.instantiate(row.except(Query::RANK), result.column_types) }
       end
 
       # Shared by every connection of the batch, so an unselected totalCount costs nothing and a selected one
@@ -101,9 +102,18 @@ module GraphQL
       def self.lazy_counts(base, target, slices)
         counts = nil
         lambda do
-          counts ||= slices.map { |ids| base.where(target.foreign_key => ids).group(target.foreign_key).count }
-                           .reduce({}, :merge)
+          counts ||= slices.flat_map { |ids| load_counts(target.for_parents(base, ids), target) }.to_h
         end
+      end
+
+      def self.load_counts(relation, target)
+        rows = select_all(Query.count(relation, target), target, "Count").rows
+        rows.map { |key, count| [target.owner_type.deserialize(key), count] }
+      end
+
+      def self.select_all(relation, target, name)
+        name = "#{target.klass.name} #{name}"
+        target.klass.with_connection { |connection| connection.select_all(relation.arel, name) }
       end
     end
   end

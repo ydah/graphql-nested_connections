@@ -19,12 +19,14 @@ RSpec.describe GraphQL::NestedConnections::Config do
     expect { verify(association: :pinned_comment) }.to raise_error(error, /must be has_many, got has_one/)
   end
 
-  it "rejects has_many :through" do
-    expect { verify(association: :commenters) }.to raise_error(error, /has_many :through/)
+  it "rejects a has_many that goes through a has_many :through" do
+    expect { verify(association: :tag_notes, order: { rank: :asc }) }
+      .to raise_error(error, /tag_notes goes through more than one association/)
   end
 
-  it "rejects a polymorphic has_many" do
-    expect { verify(association: :attachments) }.to raise_error(error, /polymorphic/)
+  it "reports what Rails finds wrong with the association" do
+    Post.has_many :broken, through: :nowhere
+    expect { verify(association: :broken) }.to raise_error(error, /Could not find the association :nowhere/)
   end
 
   it "rejects a scope that depends on the parent" do
@@ -79,6 +81,13 @@ RSpec.describe GraphQL::NestedConnections::Config do
 
   it "warns when the child table has no index for the order" do
     expect { verify(order: { spam: :asc }) }.to output(/index on comments \(post_id, spam, id\)/).to_stderr
+  end
+
+  it "asks for an index on the through table's key and on a polymorphic key" do
+    expect { verify(association: :linked_posts, order: {}) }.to output(/index on links \(post_id\)/).to_stderr
+    expect { verify(association: :notes, order: { rank: :asc }) }
+      .to output(/index on notes \(owner_type, owner_id, rank, id\)/).to_stderr
+    expect { verify(association: :tags, order: { name: :asc }) }.not_to output.to_stderr
   end
 
   it "does not warn when the index matches" do

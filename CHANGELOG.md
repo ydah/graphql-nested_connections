@@ -3,6 +3,7 @@
 ### Added
 
 - `last` and `before`
+- `has_many :through` (including `source_type:`) and polymorphic `has_many ... as:` associations
 
 ### Fixed
 

@@ -5,6 +5,7 @@ module GraphQL
     # Builds the page query: every parent's children ranked with ROW_NUMBER() and cut one row past the page.
     module Query
       RANK = "__nc_rn"
+      COUNT = "__nc_count"
       REVERSE = { asc: :desc, desc: :asc }.freeze
 
       def self.page(base, target, plan, after, before)
@@ -12,13 +13,18 @@ module GraphQL
         base = base.where(keyset(table, target.order, after.values)) if after
         base = base.where(keyset(table, reverse(target.order), before.values)) if before
         order = plan.backward? ? reverse(target.order) : target.order
-        window = Arel::Nodes::Window.new.partition(table[target.foreign_key])
+        window = Arel::Nodes::Window.new.partition(target.owner)
                                     .order(*order.map { |column, direction| table[column].public_send(direction) })
         rank = Arel::Nodes::NamedFunction.new("ROW_NUMBER", []).over(window).as(RANK)
+        columns = [table[Arel.star], (target.owner if target.through?), rank].compact
         target.klass.unscoped
-              .from(base.select(table[Arel.star], rank), target.klass.table_name)
+              .from(base.select(columns), target.klass.table_name)
               .where(table[RANK].lteq(plan.size + 1))
-              .order(table[target.foreign_key].asc, table[RANK].asc)
+              .order(table[target.owner_name].asc, table[RANK].asc)
+      end
+
+      def self.count(base, target)
+        base.select(target.owner.as(Target::OWNER), Arel.star.count.as(COUNT)).group(target.owner)
       end
 
       def self.reverse(order) = order.map { |column, direction| [column, REVERSE.fetch(direction)] }

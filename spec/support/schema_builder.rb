@@ -2,10 +2,10 @@
 
 module SchemaBuilder
   def schema_with(name = :comments, type = Types::CommentConnection, max_page_size: 10,
-                  order: { created_at: :desc, id: :desc }, **options)
+                  order: { created_at: :desc, id: :desc }, parent: Post, **options)
     options = options.merge(order: order)
     post_type = Class.new(Types::BaseObject) do
-      graphql_name "Post"
+      graphql_name parent.name
       if options.key?(:limit)
         top_n(name, type, null: false, **options)
       else
@@ -17,7 +17,7 @@ module SchemaBuilder
       field :posts, [post_type], null: false, resolve_static: true do
         argument :id, GraphQL::Types::ID, required: false
       end
-      load = ->(id) { (id ? Post.where(id: id) : Post.order(:id)).to_a }
+      load = ->(id) { (id ? parent.where(id: id) : parent.order(:id)).to_a }
       define_singleton_method(:posts) { |_context, id: nil| load.call(id) }
       define_method(:posts) { |id: nil| load.call(id) }
     end

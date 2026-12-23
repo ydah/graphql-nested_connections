@@ -8,12 +8,6 @@ module GraphQL
       CURSOR_SCOPES = %i[parent global].freeze
       DIRECTIONS = %i[asc desc].freeze
 
-      Target = Data.define(:reflection, :order) do
-        def klass = reflection.klass
-        def foreign_key = reflection.foreign_key.to_s
-        def parent_key = reflection.active_record_primary_key.to_s
-      end
-
       attr_reader :field, :association, :order, :model, :cursor_scope, :max_parents_per_query, :limit
 
       def initialize(field:, association:, order:, model:, cursor_scope:, max_parents_per_query:, limit: nil)
@@ -60,16 +54,32 @@ module GraphQL
         reflection = parent_class.reflect_on_association(association)
         error!("#{parent_class.name} has no association #{association.inspect}") unless reflection
         verify_reflection!(reflection)
-        Target.new(reflection: reflection, order: full_order(reflection.klass))
+        Target.new(parent_class, reflection, full_order(reflection.klass))
       end
 
       def verify_reflection!(reflection)
         error!("#{association} must be has_many, got #{reflection.macro}") unless reflection.macro == :has_many
-        error!("#{association} is has_many :through, which v0.1 does not support") if reflection.through_reflection?
-        error!("#{association} is polymorphic (as:), which v0.1 does not support") if reflection.options[:as]
-        return unless reflection.scope&.arity.to_i.positive?
+        begin
+          reflection.check_validity!
+        rescue ActiveRecord::ActiveRecordError => e
+          error!(e.message)
+        end
+        through = reflection.through_reflection
+        error!("#{association} goes through more than one association") if nested_through?(reflection)
+        error!("#{association} has disable_joins, but it needs a join") if reflection.options[:disable_joins]
+        [reflection, through, (reflection.source_reflection if through)].compact.each { |step| verify_step!(step) }
+      end
 
-        error!("the scope of #{association} depends on the parent record, so it cannot be loaded in one query")
+      def nested_through?(reflection)
+        reflection.through_reflection? &&
+          (reflection.through_reflection.through_reflection? || reflection.source_reflection.through_reflection?)
+      end
+
+      def verify_step!(step)
+        if step.scope&.arity.to_i.positive?
+          error!("the scope of #{step.name} depends on the parent record, so it cannot be loaded in one query")
+        end
+        error!("#{step.name} has a composite key") if step.foreign_key.is_a?(Array)
       end
 
       def full_order(klass)
@@ -85,12 +95,20 @@ module GraphQL
       end
 
       def warn_missing_index(target)
-        columns = [target.foreign_key, *target.order.map(&:first)]
-        indexes = target.klass.with_connection { |connection| connection.indexes(target.klass.table_name) }
-        return if indexes.any? { |index| Array(index.columns).first(columns.size) == columns }
+        model, keys, order = target.wanted_index
+        return if model.nil? || indexes(model).any? { |columns| covers?(columns, keys, order) }
 
         warn "graphql-nested_connections: #{field.path} would page faster with an index on " \
-             "#{target.klass.table_name} (#{columns.join(", ")})"
+             "#{model.table_name} (#{[*keys, *order].join(", ")})"
+      end
+
+      def indexes(model)
+        model.with_connection { |connection| connection.indexes(model.table_name) }.map { |i| Array(i.columns) }
+      end
+
+      # The keys are compared for equality, so their order does not matter.
+      def covers?(columns, keys, order)
+        columns.first(keys.size).sort == keys.sort && columns.drop(keys.size).first(order.size) == order
       end
 
       def error!(message)

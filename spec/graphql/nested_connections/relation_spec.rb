@@ -61,4 +61,15 @@ RSpec.describe "relations with their own clauses" do
         .to raise_error(GraphQL::NestedConnections::ConfigurationError, /limit or offset/)
     end
   end
+
+  it "goes through a belongs_to, with nothing for a parent whose key is nil" do
+    schema = schema_with(association: :siblings, parent: Comment)
+    config = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments]
+    plan = GraphQL::NestedConnections::Planner::Plan.new(first: 2, total_count: true)
+    context = GraphQL::Query.new(schema, "{ __typename }").context
+    parents = [Comment.find_by!(body: "b-c0"), Comment.new, Comment.find_by!(body: "b-c1")]
+    connections = GraphQL::NestedConnections::Loader.call(config, parents, context, plan)
+    expect(connections.map { |c| [c.total_count, c.nodes.map(&:body)] })
+      .to eq([[3, %w[b-c2 b-c1]], [0, []], [3, %w[b-c2 b-c1]]])
+  end
 end

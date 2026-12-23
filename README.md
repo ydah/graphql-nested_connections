@@ -56,7 +56,7 @@ all their comment pages, and one for all their counts.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `association:` | the field name | A direct `has_many` on the parent model. Its scope applies, except that `order:` replaces the scope's order; a scope with `limit` or `offset` raises `ConfigurationError` |
+| `association:` | the field name | A `has_many` on the parent model, direct, `as:`, or `through:` one other association. Its scope applies, except that `order:` replaces the scope's order; a scope with `limit` or `offset` raises `ConfigurationError` |
 | `order:` | `{}` | Columns and directions. The primary key is appended when missing, so the order is unique. Every column must be `NOT NULL` |
 | `cursor_scope:` | `:parent` | `:parent` applies an `after` cursor only to the parent it came from and returns an error for the others. `:global` applies it to every parent |
 | `max_parents_per_query:` | `1000` | Parents per `IN (...)` list; larger batches run one page query (and one count query) per slice |
@@ -87,8 +87,9 @@ GraphQL::NestedConnections.verify!(AppSchema)
 ```
 
 It raises `GraphQL::NestedConnections::ConfigurationError` for a missing association, an association that is not a
-direct `has_many`, a scope that takes the parent as an argument, a nullable or missing order column, or a field with
-no page size. It warns when the child table has no index on the foreign key followed by the order columns, such as:
+`has_many`, a scope that takes the parent as an argument, a nullable or missing order column, or a field with
+no page size. It warns when the child table has no index on the foreign key followed by the order columns (for
+`through:`, when the through table has none on its foreign key), such as:
 
 ```ruby
 add_index :comments, [:post_id, :created_at, :id], order: { created_at: :desc, id: :desc }
@@ -114,7 +115,10 @@ MariaDB is not supported.
 
 ## Limitations in 0.1
 
-- Direct `has_many` only. `has_many :through` and polymorphic (`as:`) associations raise `ConfigurationError`.
+- `has_many :through` works through one association. Going through another `:through` association, and
+  `disable_joins: true`, raise `ConfigurationError`.
+- A child linked to the same parent by several rows of the through table appears once in the page and in `totalCount`,
+  as if the association were `distinct`.
 - Single-column primary keys only.
 - The page query always uses a window function, which reads every child of the loaded parents before cutting each
   page. With thousands of children per parent it is no faster than one query per parent, and much slower beyond

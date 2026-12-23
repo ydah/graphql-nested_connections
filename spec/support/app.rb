@@ -13,19 +13,62 @@ ActiveRecord::Schema.define do
     t.datetime :edited_at, precision: 6
   end
   add_index :comments, %i[post_id created_at id], order: { created_at: :desc, id: :desc }
+  create_table :tags, force: true do |t|
+    t.string :name, null: false
+  end
+  create_table :taggings, force: true do |t|
+    t.references :post, null: false
+    t.bigint :tag_id, null: false
+    t.boolean :hidden, null: false, default: false
+  end
+  create_table :notes, force: true do |t|
+    t.references :owner, polymorphic: true, null: false
+    t.integer :rank, null: false
+  end
+  create_table :links, force: true do |t|
+    t.bigint :post_id, null: false
+    t.references :subject, polymorphic: true, null: false
+  end
 end
 
 class Post < ActiveRecord::Base
   has_many :comments
   has_many :clean_comments, -> { where(spam: false) }, class_name: "Comment"
   has_one :pinned_comment, class_name: "Comment"
-  has_many :commenters, through: :comments, source: :post
-  has_many :attachments, as: :owner, class_name: "Comment"
+  has_many :notes, as: :owner
+  has_many :taggings
+  has_many :visible_taggings, -> { where(hidden: false).order(:id) }, class_name: "Tagging"
+  has_many :tags, through: :taggings
+  has_many :visible_a_tags, -> { where("tags.name < 'n'") }, through: :visible_taggings, source: :tag
+  has_many :comment_notes, through: :comments, source: :notes
+  has_many :tag_notes, through: :tags, source: :notes
+  has_many :links
+  has_many :linked_posts, through: :links, source: :subject, source_type: "Post"
   has_many :titled_comments, ->(post) { where(body: post.title) }, class_name: "Comment"
 end
 
 class Comment < ActiveRecord::Base
   belongs_to :post
+  has_many :notes, as: :owner
+  has_many :siblings, through: :post, source: :comments
+end
+
+class Tag < ActiveRecord::Base
+  has_many :notes, as: :owner
+end
+
+class Tagging < ActiveRecord::Base
+  belongs_to :post
+  belongs_to :tag
+end
+
+class Note < ActiveRecord::Base
+  belongs_to :owner, polymorphic: true
+end
+
+class Link < ActiveRecord::Base
+  belongs_to :post
+  belongs_to :subject, polymorphic: true
 end
 
 module Types
@@ -45,6 +88,17 @@ module Types
 
   class CommentConnection < GraphQL::Types::Relay::BaseConnection
     edge_type(CommentType.edge_type)
+    field :total_count, Integer, null: false
+  end
+
+  # Any model's record, for the associations whose children are not comments.
+  class RecordType < BaseObject
+    graphql_name "Record"
+    field :id, ID, null: false
+  end
+
+  class RecordConnection < GraphQL::Types::Relay::BaseConnection
+    edge_type(RecordType.edge_type)
     field :total_count, Integer, null: false
   end
 
