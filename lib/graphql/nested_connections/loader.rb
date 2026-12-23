@@ -12,9 +12,10 @@ module GraphQL
         end
 
         target = config.target(parents.first.class)
-        cursor = plan.after && CursorCodec.decode(context, plan.after, target)
+        after, before = [plan.after, plan.before].map { |cursor| cursor && CursorCodec.decode(context, cursor, target) }
         keys = parents.map { |parent| parent[target.parent_key] }
-        mismatched = ->(key) { cursor && config.cursor_scope == :parent && key != cursor.parent_key }
+        owners = config.cursor_scope == :parent ? [after, before].compact.map(&:parent_key) : []
+        mismatched = ->(key) { owners.any? { |owner| owner != key } }
         slices = keys.reject(&mismatched).uniq.each_slice(config.max_parents_per_query).to_a
         base = base_relation(config, target, context)
         payload = { field: config.field.path, parents: parents.size, strategy: config.strategy,
@@ -22,7 +23,7 @@ module GraphQL
 
         ActiveSupport::Notifications.instrument(EVENT, payload) do
           records = slices.flat_map do |ids|
-            load_page(base.where(target.foreign_key => ids), target, plan.first, cursor)
+            load_page(Query.page(base.where(target.foreign_key => ids), target, plan, after, before), target)
           end
           pages = preload(records, base).group_by { |record| record[target.foreign_key] }
           payload[:rows] = pages.sum { |_, records| records.size }
@@ -32,12 +33,23 @@ module GraphQL
           keys.map do |key|
             next GraphQL::ExecutionError.new("Cursor belongs to another parent") if mismatched.call(key)
 
-            page = pages.fetch(key, [])
-            PreloadedConnection.new(
-              nodes: page.first(plan.first), has_next_page: page.size > plan.first, has_previous_page: !cursor.nil?,
-              counts: counts, parent_key: key, target: target, context: context
-            )
+            PreloadedConnection.new(**cut(pages.fetch(key, []), plan), counts: counts, parent_key: key, target: target,
+                                                                       context: context)
           end
+        end
+      end
+
+      # The rows hold one more than the page when there are more in the direction it was read. On the other side of a
+      # cursor there is always at least the row the cursor points at.
+      def self.cut(rows, plan)
+        nodes = rows.first(plan.size)
+        more = rows.size > nodes.size
+        if plan.backward?
+          { nodes: nodes.reverse, has_next_page: !plan.before.nil?, has_previous_page: !plan.after.nil? || more }
+        else
+          page = plan.last ? nodes.last(plan.last) : nodes
+          { nodes: page, has_next_page: !plan.before.nil? || more,
+            has_previous_page: !plan.after.nil? || page.size < nodes.size }
         end
       end
 
@@ -77,8 +89,7 @@ module GraphQL
       end
 
       # select_all + instantiate, so the ranking column is read and dropped instead of becoming an attribute.
-      def self.load_page(relation, target, first, cursor)
-        page = Query.page(relation, target, first, cursor)
+      def self.load_page(page, target)
         result = target.klass.with_connection do |connection|
           connection.select_all(page.arel, "#{target.klass.name} Load")
         end

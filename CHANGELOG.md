@@ -1,6 +1,12 @@
 ## [Unreleased]
 
+### Added
+
+- `last` and `before`
+
 ### Fixed
+
+- An empty `after` counts as no cursor, as in graphql-ruby, instead of returning `Invalid cursor`
 
 - An association scope or `scope_items` with `order` no longer breaks `totalCount` on PostgreSQL and MySQL
 - An association scope or `scope_items` with `limit` or `offset` raises `ConfigurationError` instead of silently dropping other parents' children

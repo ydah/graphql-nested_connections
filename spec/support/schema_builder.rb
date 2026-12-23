@@ -14,9 +14,12 @@ module SchemaBuilder
     end
     query_type = Class.new(Types::BaseObject) do
       graphql_name "Query"
-      field :posts, [post_type], null: false, resolve_static: true
-      define_singleton_method(:posts) { |_context| Post.order(:id).to_a }
-      define_method(:posts) { Post.order(:id).to_a }
+      field :posts, [post_type], null: false, resolve_static: true do
+        argument :id, GraphQL::Types::ID, required: false
+      end
+      load = ->(id) { (id ? Post.where(id: id) : Post.order(:id)).to_a }
+      define_singleton_method(:posts) { |_context, id: nil| load.call(id) }
+      define_method(:posts) { |id: nil| load.call(id) }
     end
     Class.new(GraphQL::Schema) do
       query query_type

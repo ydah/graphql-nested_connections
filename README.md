@@ -62,8 +62,9 @@ all their comment pages, and one for all their counts.
 | `max_parents_per_query:` | `1000` | Parents per `IN (...)` list; larger batches run one page query (and one count query) per slice |
 | `model:` | the model named like the type | The parent model, used only by `verify!` when the type's GraphQL name differs from the model's name |
 
-Page sizes follow graphql-ruby's connection rules: `first` is capped by `max_page_size`, an omitted `first` uses
-`default_page_size` and then `max_page_size`, and a negative `first` counts as 0. Unlike graphql-ruby, a field with
+`first`, `after`, `last`, and `before` follow graphql-ruby's connection rules: `first` and `last` are capped by
+`max_page_size`, omitting both uses `default_page_size` and then `max_page_size` as `first`, and a negative value counts
+as 0. Unlike graphql-ruby, a field with
 neither `max_page_size` nor `default_page_size` (on the field or the schema) raises `ConfigurationError` instead of
 loading every row.
 
@@ -113,7 +114,6 @@ MariaDB is not supported.
 
 ## Limitations in 0.1
 
-- Forward pagination only. `last` and `before` return an error.
 - Direct `has_many` only. `has_many :through` and polymorphic (`as:`) associations raise `ConfigurationError`.
 - Single-column primary keys only.
 - The page query always uses a window function, which reads every child of the loaded parents before cutting each

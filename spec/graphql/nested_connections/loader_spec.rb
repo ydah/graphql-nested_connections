@@ -5,8 +5,8 @@ RSpec.describe GraphQL::NestedConnections::Loader do
   let(:context) { GraphQL::Query.new(AppSchema, "{ __typename }").context }
   let(:posts) { [3, 0, 1].map { |n| create_post(n, title: "p#{n}") } }
 
-  def plan(first: 2, after: nil, total_count: false)
-    GraphQL::NestedConnections::Planner::Plan.new(first: first, after: after, total_count: total_count)
+  def plan(first: 2, **)
+    GraphQL::NestedConnections::Planner::Plan.new(first: first, **)
   end
 
   def load(parents, config: self.config, **)

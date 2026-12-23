@@ -154,11 +154,23 @@ RSpec.describe "nested connections on both runtimes" do
     expect(result["errors"].map { |e| e["message"] }).to eq(["Invalid cursor"])
   end
 
-  it "rejects last and before" do
-    post = create_post(1)
-    query = "query($id: ID!) { post(id: $id) { comments(last: 1) { edges { cursor } } } }"
-    expect(run_both(query, variables: { "id" => post.id })["errors"].map { |e| e["message"] })
-      .to eq(["last/before are not supported yet"])
+  it "pages backward with last and before" do
+    post = create_post(5, title: "a")
+    query = "query($id: ID!, $before: String) { post(id: $id) { comments(last: 2, before: $before) { " \
+            "pageInfo { hasNextPage hasPreviousPage startCursor } edges { node { body } } } } }"
+    page = lambda do |before|
+      run_both(query, variables: { "id" => post.id, "before" => before })["data"]["post"]["comments"]
+    end
+
+    last = page.call(nil)
+    expect(bodies(last)).to eq(%w[a-c1 a-c0])
+    expect(last["pageInfo"]).to include("hasNextPage" => false, "hasPreviousPage" => true)
+    middle = page.call(last["pageInfo"]["startCursor"])
+    expect(bodies(middle)).to eq(%w[a-c3 a-c2])
+    expect(middle["pageInfo"]).to include("hasNextPage" => true, "hasPreviousPage" => true)
+    first = page.call(middle["pageInfo"]["startCursor"])
+    expect(bodies(first)).to eq(%w[a-c4])
+    expect(first["pageInfo"]).to include("hasNextPage" => true, "hasPreviousPage" => false)
   end
 
   it "applies a cursor to every parent with cursor_scope: :global" do

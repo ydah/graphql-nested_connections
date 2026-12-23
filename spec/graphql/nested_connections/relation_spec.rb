@@ -48,7 +48,7 @@ RSpec.describe "relations with their own clauses" do
   it "preloads what the scope includes" do
     config = schema_with(association: :preloaded_comments).query.fields["posts"].type.unwrap
                                                           .nested_connection_configs[:comments]
-    plan = GraphQL::NestedConnections::Planner::Plan.new(first: 2, after: nil, total_count: false)
+    plan = GraphQL::NestedConnections::Planner::Plan.new(first: 2)
     context = GraphQL::Query.new(AppSchema, "{ __typename }").context
     connections = GraphQL::NestedConnections::Loader.call(config, Post.order(:id).to_a, context, plan)
     expect(connections.flat_map(&:nodes)).to all(satisfy { |comment| comment.association(:post).loaded? })

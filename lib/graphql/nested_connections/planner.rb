@@ -4,29 +4,39 @@ module GraphQL
   module NestedConnections
     # Turns the field's arguments into what to load, following graphql-ruby's own connection rules for page size.
     module Planner
-      Plan = Data.define(:first, :after, :total_count)
+      # At least one of first and last is set. With both, last cuts the page that first took.
+      Plan = Data.define(:first, :last, :after, :before, :total_count) do
+        def initialize(first: nil, last: nil, after: nil, before: nil, total_count: false) = super
+
+        # Only last: rank from the end, so the database can stop after the last rows.
+        def backward? = first.nil?
+        def size = first || last
+      end
 
       def self.plan(lookahead, context)
         arguments = lookahead.arguments
-        raise GraphQL::ExecutionError, "last/before are not supported yet" if arguments[:last] || arguments[:before]
+        first, last = arguments.values_at(:first, :last)
+        size = ->(value) { page_size(lookahead.field, value, context.schema) }
 
         Plan.new(
-          first: page_size(lookahead.field, arguments[:first], context.schema),
-          after: arguments[:after],
+          first: (size.call(first) if first || last.nil?),
+          last: (size.call(last) if last),
+          after: arguments[:after].presence,
+          before: arguments[:before].presence,
           total_count: lookahead.selects?(:total_count)
         )
       end
 
-      def self.page_size(field, first, schema)
+      def self.page_size(field, requested, schema)
         max = field.has_max_page_size? ? field.max_page_size : schema.default_max_page_size
         default = field.has_default_page_size? ? field.default_page_size : schema.default_page_size
         if max.nil? && default.nil?
           raise ConfigurationError, "#{field.path}: set max_page_size or default_page_size on the field or the schema"
         end
 
-        return [default, max].compact.min if first.nil?
+        return [default, max].compact.min if requested.nil?
 
-        [first.clamp(0..), max].compact.min
+        [requested.clamp(0..), max].compact.min
       end
     end
   end

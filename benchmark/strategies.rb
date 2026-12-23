@@ -55,7 +55,7 @@ end
 
 CONFIG = PostType.nested_connection_configs[:comments]
 CONTEXT = GraphQL::Query.new(BenchSchema, "{ __typename }").context
-PLAN = GraphQL::NestedConnections::Planner::Plan.new(first: FIRST, after: nil, total_count: false)
+PLAN = GraphQL::NestedConnections::Planner::Plan.new(first: FIRST)
 
 def load_data(children)
   ActiveRecord::Schema.define do

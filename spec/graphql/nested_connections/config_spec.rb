@@ -96,7 +96,7 @@ RSpec.describe GraphQL::NestedConnections::Config do
 
     it "rejects parents that are not ActiveRecord records" do
       config = Types::PostType.nested_connection_configs[:comments]
-      plan = GraphQL::NestedConnections::Planner::Plan.new(first: 1, after: nil, total_count: false)
+      plan = GraphQL::NestedConnections::Planner::Plan.new(first: 1)
       expect { GraphQL::NestedConnections::Loader.call(config, [Struct.new(:id).new(1)], nil, plan) }
         .to raise_error(error, /parents must be ActiveRecord records/)
     end

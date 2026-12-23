@@ -31,7 +31,7 @@ module GraphQL
         config = Config.new(field: field, association: association, order: order, model: model, cursor_scope: :parent,
                             max_parents_per_query: max_parents_per_query, limit: limit)
         nested_connection_configs[field.original_name] = config
-        plan = Planner::Plan.new(first: limit, after: nil, total_count: false)
+        plan = Planner::Plan.new(first: limit)
 
         define_singleton_method(batch_method) do |objects, context, **|
           Loader.call(config, objects, context, plan).map(&:nodes)

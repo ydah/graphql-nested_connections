@@ -58,11 +58,16 @@ RSpec.describe GraphQL::NestedConnections::Planner do
       expect(captured.total_count).to be(false)
     end
 
-    it "rejects last and before" do
-      _, result = plan("{ posts { comments(last: 2) { edges { cursor } } } }")
-      expect(result["errors"].map { |e| e["message"] }).to eq(["last/before are not supported yet"])
-      _, result = plan('{ posts { comments(before: "x") { edges { cursor } } } }')
-      expect(result["errors"].map { |e| e["message"] }).to eq(["last/before are not supported yet"])
+    it "leaves first out when only last is given, and caps last" do
+      captured, = plan('{ posts { comments(last: 99, before: "x") { edges { cursor } } } }')
+      expect(captured).to eq(described_class::Plan.new(last: 10, before: "x"))
+      captured, = plan("{ posts { comments(first: 3, last: -1) { edges { cursor } } } }")
+      expect(captured).to eq(described_class::Plan.new(first: 3, last: 0))
+    end
+
+    it "takes an empty cursor as none, like graphql-ruby" do
+      captured, = plan('{ posts { comments(after: "", before: "") { edges { cursor } } } }')
+      expect(captured).to eq(described_class::Plan.new(first: 10))
     end
   end
 end

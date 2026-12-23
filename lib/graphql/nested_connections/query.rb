@@ -2,24 +2,29 @@
 
 module GraphQL
   module NestedConnections
-    # Builds the page query: every parent's children ranked with ROW_NUMBER() and cut at first + 1.
+    # Builds the page query: every parent's children ranked with ROW_NUMBER() and cut one row past the page.
     module Query
       RANK = "__nc_rn"
+      REVERSE = { asc: :desc, desc: :asc }.freeze
 
-      def self.page(base, target, first, cursor)
+      def self.page(base, target, plan, after, before)
         table = target.klass.arel_table
-        base = base.where(keyset(table, target.order, cursor.values)) if cursor
-        order = target.order.map { |column, direction| table[column].public_send(direction) }
-        window = Arel::Nodes::Window.new.partition(table[target.foreign_key]).order(*order)
+        base = base.where(keyset(table, target.order, after.values)) if after
+        base = base.where(keyset(table, reverse(target.order), before.values)) if before
+        order = plan.backward? ? reverse(target.order) : target.order
+        window = Arel::Nodes::Window.new.partition(table[target.foreign_key])
+                                    .order(*order.map { |column, direction| table[column].public_send(direction) })
         rank = Arel::Nodes::NamedFunction.new("ROW_NUMBER", []).over(window).as(RANK)
         target.klass.unscoped
               .from(base.select(table[Arel.star], rank), target.klass.table_name)
-              .where(table[RANK].lteq(first + 1))
+              .where(table[RANK].lteq(plan.size + 1))
               .order(table[target.foreign_key].asc, table[RANK].asc)
       end
 
-      # Rows strictly after the cursor, expanded instead of a row-value comparison because databases differ in
-      # whether (a, b) < (x, y) can use an index.
+      def self.reverse(order) = order.map { |column, direction| [column, REVERSE.fetch(direction)] }
+
+      # Rows strictly after the cursor in the given order, expanded instead of a row-value comparison because
+      # databases differ in whether (a, b) < (x, y) can use an index.
       def self.keyset(table, order, values)
         order.each_index.map do |i|
           equal = order.first(i).zip(values).map { |(column, _), value| table[column].eq(value) }
