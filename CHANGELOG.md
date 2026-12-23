@@ -20,7 +20,7 @@
 - Records have the attribute types of their model. `encrypts` columns came back as ciphertext, enums as numbers, and `serialize` columns as text, on PostgreSQL and with activerecord 8.1
 - Parents of several models or STI classes behind one GraphQL type each get the children of their own association. They got the children of the first parent's
 - Children of an STI subclass load with `:lateral` and `:union`, which raised a SQL error
-- Paging by a column with a custom type, a `serialize` column or an enum no longer skips or repeats rows, and neither does a `time` with a fraction of a second
+- Paging by a column with a custom type, a `serialize` column or an enum no longer skips or repeats rows. Neither does a `time` with a fraction of a second, or a `normalizes` column with rows from before it was declared
 - A foreign key whose type differs from the parent's key, such as a polymorphic id that is a string, matches its parent
 - Tables named like a SQL keyword or with a schema work with `:window`
 - Paging past an infinite number or time on PostgreSQL

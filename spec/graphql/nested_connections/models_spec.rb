@@ -109,6 +109,18 @@ RSpec.describe "models" do
     expect(codec.decode(context, codec.encode(context, target, 1, toy), target).values).to eq([toy.opens_at])
   end
 
+  it "pages by a normalized column that still holds other values" do
+    dog = Dog.create!
+    names = [" B", "a", "B ", "b", " a"].map { |name| { animal_id: dog.id, name: name } }
+    names.each { |attributes| Toy.connection_pool.with_connection { |c| c.insert_fixture(attributes, "toys") } }
+    expect(dog.toys.map(&:name)).to include(" B")
+    %i[asc desc].each do |direction|
+      schema = schema_with(:records, Types::RecordConnection, association: :toys, parent: Animal,
+                                                              order: { name: direction })
+      expect(all_pages(schema, query)).to eq(Toy.order(name: direction, id: direction).ids)
+    end
+  end
+
   it "pages past infinite times" do
     skip "only PostgreSQL has them" unless STRATEGIES.include?(:lateral)
     post = create_post(2)

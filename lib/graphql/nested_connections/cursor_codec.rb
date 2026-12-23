@@ -11,7 +11,7 @@ module GraphQL
 
       def self.encode(context, target, parent_key, record)
         values = target.order.map do |column, _direction|
-          value = target.klass.type_for_attribute(column).serialize(record[column])
+          value = stored_type(target, column).serialize(record[column])
           next { INFINITY => value <=> 0 } if value.is_a?(Float) && value.infinite?
 
           value.acts_like?(:time) ? time(value) : value # the value of a time column is not a Time
@@ -44,8 +44,12 @@ module GraphQL
         values = target.order.zip(values).map do |(column, _), value|
           next Float::INFINITY * value.fetch(INFINITY) if value.is_a?(Hash) && target.infinity?
 
-          type = target.klass.type_for_attribute(column)
-          type.deserialize(value).tap { |decoded| type.serialize(decoded) } # raises for a number the column cannot hold
+          type = stored_type(target, column)
+          decoded = type.deserialize(value)
+          stored = type.serialize(decoded) # raises for a number the column cannot hold
+          next decoded if decoded.nil? || type.equal?(target.klass.type_for_attribute(column))
+
+          Arel::Nodes::Quoted.new(stored) # a condition would normalize the value
         end
         raise invalid if values.any?(nil)
 
@@ -54,6 +58,13 @@ module GraphQL
         # The cursor comes from the client, so any decoding failure is the client's error, not ours.
         raise invalid
       end
+
+      # The type without what `normalizes` adds. Rows from before it was declared hold other values than it makes.
+      def self.stored_type(target, column)
+        type = target.klass.type_for_attribute(column)
+        type.respond_to?(:normalizer) ? type.cast_type : type
+      end
+      private_class_method :stored_type
 
       def self.invalid = GraphQL::ExecutionError.new("Invalid cursor")
     end

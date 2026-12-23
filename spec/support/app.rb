@@ -69,6 +69,7 @@ ActiveRecord::Schema.define do
     t.integer :status, null: false, default: 0
     t.integer :price, null: false, default: 0
     t.time :opens_at, precision: 6
+    t.string :name, null: false, default: ""
     t.text :settings
     t.text :secret
     t.binary :digest, limit: 32, null: false, default: ""
@@ -177,6 +178,7 @@ class Toy < ActiveRecord::Base
   attribute :price, CentsType.new
   serialize :settings, coder: YAML
   encrypts :secret
+  normalizes :name, with: ->(name) { name.strip.downcase }
 end
 
 class Ball < Toy

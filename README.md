@@ -155,9 +155,8 @@ MariaDB is not supported.
   as if the association were `distinct`.
 - For `through:`, a scope with a condition on the other of the two tables has to name it in a Hash, as in
   `where(taggings: { hidden: false })`, or with `references(:taggings)` if the condition is a string.
-- The columns of `order:` cannot be binary or single-precision floats, which raise `ConfigurationError`. Paging does
-  not work past an infinite number on SQLite, or past a row whose stored value differs from what `normalizes` makes of
-  it.
+- The columns of `order:` cannot be binary or single-precision floats, which raise `ConfigurationError`. On SQLite,
+  paging does not work past an infinite number.
 - On SQLite, and for `through:`, the page query reads every child of the loaded parents before cutting each page, so
   it slows down with the number of children per parent.
 
