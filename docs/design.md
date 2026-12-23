@@ -286,7 +286,10 @@ WHERE comments.post_id IN (:parent_ids) AND <スコープの条件>
 GROUP BY comments.post_id
 ```
 
-件数にはカーソルの条件を入れず、条件に合うすべての子を数える。lookahead で totalCount が選択されていれば、ページの SQL の直後に発行する。選択されていないときは、PreloadedConnection がバッチ全体で共有する遅延読み込みの処理を持つ。最初に `total_count` が呼ばれた時点で 1 本だけ発行し、ほかの親はその結果を使う。
+件数にはカーソルの条件を入れず、条件に合うすべての子を数える。ページと件数は `Batch` が持ち、どちらも最初に必要になった時点でバッチ全体の分を 1 度だけ読む。lookahead で選択されていれば、フィールドの解決時に読む。
+
+- totalCount だけが選択されていれば、ページの SQL は発行しない
+- カーソルがなく、子がすべてページに収まった親の件数は、ページの行数から分かる。件数の SQL は、収まらなかった親だけを対象にする。そのような親がなければ発行しない
 
 ### 7.6 レコードの生成
 
@@ -344,11 +347,13 @@ graphql-ruby の connection と同じ規則にする。
 | default_page_size も max_page_size もない | ConfigurationError（上限のない一括読み込みを防ぐため。graphql-ruby の connection は、この場合すべての行を返す） |
 | first が 0 | 空のページ。hasNextPage は子が 1 件以上あれば true |
 | first が負 | 0 として扱う。graphql-ruby の connection も負の値を 0 に丸める（pagination/connection.rb の `limit_pagination_argument`）。Relay の connection 仕様は first が 0 未満ならエラーにすると定めるが[8]、親が 1 件のときの connection と結果をそろえることを優先する |
-| last / before を指定 | v0.1 では ExecutionError（`last/before are not supported yet`） |
+| last を指定 | last と max_page_size の小さいほう。first がなければ、並びを逆にして last + 1 件を取る |
+| first と last を両方指定 | first で切ってから、その末尾の last 件。graphql-ruby の RelationConnection は、行が first より少ないときに末尾の行を落とすが、Relay の仕様に合わせて落とさない |
+| before だけを指定 | first を省略したときと同じ件数を、先頭から before の手前まで |
 
 max_page_size と default_page_size は、フィールドの設定があればそれを、なければスキーマの `default_max_page_size` と `default_page_size` を使う。フィールドの設定は `lookahead.field.has_max_page_size?` と `max_page_size` で読む。
 
-hasPreviousPage は、after が指定されていれば true、なければ false とする。after のカーソルが指す行は前のページにあるので、その前にも行があると言えるためである。
+hasPreviousPage は、after が指定されていれば true とする。after のカーソルが指す行は前のページにあるので、その前にも行があると言えるためである。after がなければ、last で切り落とした行があるときだけ true になる。hasNextPage はこれを裏返した規則で、before が指定されていれば true、なければ first で切り落とした行があるときだけ true になる。
 
 ## 10. 認可
 
@@ -368,7 +373,7 @@ graphql-ruby は、リストと connection のフィールドに既定で ScopeE
 | 親が ActiveRecord のレコードでない | ConfigurationError |
 | カーソルの形式が不正、版が違う | 該当する親に ExecutionError |
 | カーソルの親が一致しない（`cursor_scope: :parent`） | 該当する親に ExecutionError |
-| last / before を指定（v0.1） | 該当するフィールドに ExecutionError |
+| 関連のスコープか scope_items に limit か offset がある | ConfigurationError（すべての親をまとめて切ってしまうため） |
 | DB のエラー | 捕捉せずにそのまま送出し、アプリの `rescue_from` に任せる |
 
 ## 12. 計測
@@ -460,6 +465,8 @@ end
 
 ## 付録 B：v0.2 に向けて確かめたこと（2026-12-20）
 
+この付録の 2 つの機能は、2026-12-23 に実装した。has_many :through は、下のように中間テーブルを直接結合する形ではなく、`SELECT DISTINCT 親のキー, 子のキー FROM 中間テーブル` を子テーブルに結合する形にした。同じ親と子を結ぶ行が中間テーブルに複数あっても、子はページに 1 度だけ現れ、カーソルの並びが一意になる。親子が同じテーブルの関連でも、別名の衝突が起きない。
+
 作業手順書の手順 7 のうち、手元で確かめられたものを記録する。
 
 ### has_many :through と補助列 `__nc_owner`
@@ -481,7 +488,7 @@ ORDER BY __nc_owner, __nc_rn
 
 ### last / before の設計案
 
-v0.1 の部品をそのまま使う案である。未実装で、スパイクもしていない。
+v0.1 の部品をそのまま使う案である。この案のとおり実装し、graphql-ruby の connection との差分テストで確かめた。
 
 - before のカーソルは after と同じ形式で、キーセットの条件の向きだけを逆にする（降順の列なら `>`）
 - ページの SQL は ROW_NUMBER の ORDER BY の向きをすべて逆にして `last + 1` 件取り、Ruby 側で並びを戻す

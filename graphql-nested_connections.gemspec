@@ -8,7 +8,7 @@ Gem::Specification.new do |spec|
   spec.authors = ["Yudai Takada"]
   spec.email = ["t.yudai92@gmail.com"]
 
-  spec.summary = "Batch-load nested graphql-ruby connections in at most two SQL queries, whatever the number of parents."
+  spec.summary = "Batch-load nested graphql-ruby connections in at most two SQL queries for any number of parents."
   spec.description = "Pages every parent's has_many association in one query and counts it with one " \
                      "GROUP BY, on both GraphQL::Execution::Next and the legacy runtime."
   spec.homepage = "https://github.com/ydah/graphql-nested_connections"
