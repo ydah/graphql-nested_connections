@@ -14,7 +14,7 @@ module GraphQL
         target = config.target(parents.first.class)
         cursors = [plan.after, plan.before].map { |cursor| cursor && CursorCodec.decode(context, cursor, target) }
         owners = config.cursor_scope == :parent ? cursors.compact.map(&:parent_key) : []
-        keys = parents.map { |parent| parent[target.parent_key] }
+        keys = parents.map { |parent| target.parent_key(parent) }
         loadable = keys.zip(parents).to_h.reject { |key, _| key.nil? || owners.any? { |owner| owner != key } }
         batch = Batch.new(config, target, plan, cursors, loadable, context)
         load(batch, plan, field: config.field.path, parents: parents.size, strategy: batch.strategy)

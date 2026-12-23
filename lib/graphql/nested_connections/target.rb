@@ -9,7 +9,7 @@ module GraphQL
       LINK = "__nc_link"
       PAIRS = "__nc_pairs"
 
-      attr_reader :klass, :order, :parent_key
+      attr_reader :klass, :order
 
       def initialize(parent_class, reflection, order)
         @parent_class = parent_class
@@ -19,16 +19,28 @@ module GraphQL
         @holder = @through || reflection
         @klass = reflection.klass
         @order = order
-        @parent_key = @holder.join_foreign_key.to_s
-        @owner_key = @holder.join_primary_key.to_s
+        @parent_columns = Array(@holder.join_foreign_key).map(&:to_s)
+        @owner_columns = Array(@holder.join_primary_key).map(&:to_s)
       end
 
       def through? = !@through.nil?
 
-      # The column of the page and count queries that tells which parent a row belongs to.
-      def owner = through? ? Arel::Table.new(PAIRS)[OWNER] : klass.arel_table[@owner_key]
-      def owner_name = owner.name.to_s
-      def owner_type = @holder.klass.type_for_attribute(@owner_key)
+      # The columns of the page and count queries that tell which parent a row belongs to.
+      def owners = through? ? [Arel::Table.new(PAIRS)[OWNER]] : @owner_columns.map { |name| klass.arel_table[name] }
+
+      # The names the parent's key goes by where it is not in the children's own columns.
+      def owner_aliases = @owner_columns.each_index.map { |i| i.zero? ? OWNER : "#{OWNER}#{i}" }
+
+      # A parent's key is one value, or an array when the key has several columns. nil when a column is NULL.
+      def parent_key(parent)
+        values = @parent_columns.map { |name| parent[name] }
+        key(values) unless values.any?(nil)
+      end
+
+      # The key of the parent a row belongs to, from the owner columns' values as the database returned them.
+      def owner_key(values)
+        key(@owner_columns.zip(values).map { |name, value| @holder.klass.type_for_attribute(name).deserialize(value) })
+      end
 
       # The children with the association's conditions, before they are limited to some parents.
       def relation
@@ -40,7 +52,7 @@ module GraphQL
       end
 
       def for_parents(relation, keys)
-        return relation.where(@owner_key => keys) unless through?
+        return where_key(relation, @owner_columns, keys) unless through?
 
         pairs = pairs(keys).arel.as(PAIRS)
         on = klass.arel_table[@source.join_primary_key(klass)].eq(pairs[LINK])
@@ -54,8 +66,8 @@ module GraphQL
 
       # The parents' keys as a query, for LATERAL to join the children to.
       def parents(keys)
-        @parent_class.unscoped.where(@parent_key => keys)
-                     .select(@parent_class.arel_table[@parent_key].as(OWNER)).distinct
+        columns = @parent_columns.zip(owner_aliases).map { |name, as| @parent_class.arel_table[name].as(as) }
+        where_key(@parent_class.unscoped, @parent_columns, keys).select(columns).distinct
       end
 
       # A LIMIT per parent where it can stop early, that is, where an index leads to a parent's children. Without one it
@@ -89,24 +101,29 @@ module GraphQL
 
       # [model, columns] of the index the queries want.
       def wanted_index
-        return if @owner_key == @holder.klass.primary_key
+        return if @owner_columns == Array(@holder.klass.primary_key)
 
-        [@holder.klass, holder_keys, through? ? [] : order.map(&:first)]
+        [@holder.klass, holder_keys, through? ? [] : order.map(&:first) - holder_keys]
       end
 
       private
 
-      def holder_keys = [@holder.type, @owner_key].compact
+      def holder_keys = [@holder.type, *@owner_columns].compact
+
+      def key(values) = values.one? ? values.first : values
+
+      def where_key(relation, columns, keys) = relation.where((columns.one? ? columns.first : columns) => keys)
 
       # DISTINCT, because two rows of the through table may link the same parent and child, and a page (and its
       # cursors) must hold a child once.
       def pairs(keys)
         table = @through.klass.arel_table
-        relation = apply_scope(@through, @through.klass.all).unscope(:order, :select).where(@owner_key => keys)
+        relation = apply_scope(@through, @through.klass.all).unscope(:order, :select)
+        relation = where_key(relation, @owner_columns, keys)
         relation = relation.where(@through.type => @parent_class.polymorphic_name) if @through.type
         source_type = @reflection.options[:source_type]
         relation = relation.where(@source.foreign_type => source_type) if source_type
-        relation.select(table[@owner_key].as(OWNER), table[@source.join_foreign_key].as(LINK)).distinct
+        relation.select(table[@owner_columns.first].as(OWNER), table[@source.join_foreign_key].as(LINK)).distinct
       end
 
       def apply_scope(reflection, relation) = reflection.scope ? reflection.scope_for(relation) : relation

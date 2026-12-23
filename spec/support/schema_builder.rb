@@ -17,7 +17,7 @@ module SchemaBuilder
       field :posts, [post_type], null: false, resolve_static: true do
         argument :id, GraphQL::Types::ID, required: false
       end
-      load = ->(id) { (id ? parent.where(id: id) : parent.order(:id)).to_a }
+      load = ->(id) { (id ? parent.where(id: id) : parent.order(*parent.primary_key)).to_a }
       define_singleton_method(:posts) { |_context, id: nil| load.call(id) }
       define_method(:posts) { |id: nil| load.call(id) }
     end

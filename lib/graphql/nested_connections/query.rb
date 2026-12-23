@@ -19,19 +19,20 @@ module GraphQL
       # Ranks every child of the parents, then cuts.
       def self.window(base, target, order, limit, keys)
         table = target.klass.arel_table
-        window = Arel::Nodes::Window.new.partition(target.owner).order(*order_nodes(table, order))
+        window = Arel::Nodes::Window.new.partition(target.owners).order(*order_nodes(table, order))
         rank = Arel::Nodes::NamedFunction.new("ROW_NUMBER", []).over(window).as(RANK)
-        columns = [table[Arel.star], (target.owner if target.through?), rank].compact
+        columns = [table[Arel.star], *(target.owners if target.through?), rank]
         target.klass.unscoped
               .from(target.for_parents(base, keys).select(columns), target.klass.table_name)
               .where(table[RANK].lteq(limit))
-              .order(table[target.owner_name].asc, table[RANK].asc)
+              .order(*target.owners.map { |owner| table[owner.name].asc }, table[RANK].asc)
       end
 
       # Runs one LIMIT per parent, so an index on the parent's key and the order stops after the page.
       def self.lateral(base, target, order, limit, keys)
         parents = Arel::Table.new("__nc_parents")
-        children = limited(base.where(target.owner.eq(parents[Target::OWNER])), target, order, limit)
+        same_key = target.owners.zip(target.owner_aliases).map { |owner, name| owner.eq(parents[name]) }.reduce(:and)
+        children = limited(base.where(same_key), target, order, limit)
         limited_pages("(#{target.parents(keys).to_sql}) __nc_parents CROSS JOIN LATERAL (#{children}) __nc_page",
                       target, order)
       end
@@ -45,20 +46,21 @@ module GraphQL
 
       def self.limited(relation, target, order, limit)
         table = target.klass.arel_table
-        relation.select([table[Arel.star], (target.owner if target.through?)].compact)
+        relation.select([table[Arel.star], *(target.owners if target.through?)])
                 .order(*order_nodes(table, order)).limit(limit).to_sql
       end
 
       def self.limited_pages(from, target, order)
         page = Arel::Table.new("__nc_page")
         target.klass.unscoped.from(from).select(page[Arel.star])
-              .order(page[target.owner_name].asc, *order_nodes(page, order))
+              .order(*target.owners.map { |owner| page[owner.name].asc }, *order_nodes(page, order))
       end
 
       def self.order_nodes(table, order) = order.map { |column, direction| table[column].public_send(direction) }
 
       def self.count(base, target)
-        base.select(target.owner.as(Target::OWNER), Arel.star.count.as(COUNT)).group(target.owner)
+        owners = target.owners.zip(target.owner_aliases).map { |owner, name| owner.as(name) }
+        base.select(*owners, Arel.star.count.as(COUNT)).group(*target.owners)
       end
 
       def self.reverse(order) = order.map { |column, direction| [column, REVERSE.fetch(direction)] }

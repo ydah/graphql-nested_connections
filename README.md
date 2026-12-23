@@ -140,7 +140,8 @@ MariaDB is not supported.
   `disable_joins: true`, raise `ConfigurationError`.
 - A child linked to the same parent by several rows of the through table appears once in the page and in `totalCount`,
   as if the association were `distinct`.
-- Single-column primary keys only.
+- `has_many :through` cannot go through an association with a composite foreign key. A direct `has_many` can have a
+  composite foreign key, and children can have a composite primary key.
 - On SQLite, and for `through:`, the page query reads every child of the loaded parents before cutting each page, so
   it slows down with the number of children per parent.
 

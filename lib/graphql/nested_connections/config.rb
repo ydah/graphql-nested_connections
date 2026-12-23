@@ -75,7 +75,10 @@ module GraphQL
         through = reflection.through_reflection
         error!("#{association} goes through more than one association") if nested_through?(reflection)
         error!("#{association} has disable_joins, but it needs a join") if reflection.options[:disable_joins]
-        [reflection, through, (reflection.source_reflection if through)].compact.each { |step| verify_step!(step) }
+        steps = [reflection, through, (reflection.source_reflection if through)].compact
+        steps.each { |step| verify_scope!(step) }
+        composite = steps.find { |step| step.foreign_key.is_a?(Array) } if through
+        error!("#{association} goes through #{composite.name}, which has a composite key") if composite
       end
 
       def nested_through?(reflection)
@@ -83,17 +86,17 @@ module GraphQL
           (reflection.through_reflection.through_reflection? || reflection.source_reflection.through_reflection?)
       end
 
-      def verify_step!(step)
-        if step.scope&.arity.to_i.positive?
-          error!("the scope of #{step.name} depends on the parent record, so it cannot be loaded in one query")
-        end
-        error!("#{step.name} has a composite key") if step.foreign_key.is_a?(Array)
+      def verify_scope!(step)
+        return unless step.scope&.arity.to_i.positive?
+
+        error!("the scope of #{step.name} depends on the parent record, so it cannot be loaded in one query")
       end
 
       def full_order(klass)
-        primary_key = klass.primary_key
-        error!("#{klass.name} must have a single-column primary key") unless primary_key.is_a?(String)
-        columns = order.key?(primary_key) ? order : order.merge(primary_key => order.values.last || :asc)
+        error!("#{klass.name} has no primary key") unless klass.primary_key
+        direction = order.values.last || :asc
+        columns = Array(klass.primary_key).to_h { |column| [column, direction] }
+        columns = order.merge(columns) { |_, given, _| given }
         columns.each_key do |column|
           definition = klass.columns_hash[column]
           error!("#{klass.table_name}.#{column} does not exist") unless definition

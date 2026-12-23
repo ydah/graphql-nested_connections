@@ -30,6 +30,18 @@ ActiveRecord::Schema.define do
     t.bigint :post_id, null: false
     t.references :subject, polymorphic: true, null: false
   end
+  create_table :shops, primary_key: %i[region number], force: true do |t|
+    t.string :region, null: false, limit: 10
+    t.integer :number, null: false
+  end
+  create_table :sales, primary_key: %i[region number], force: true do |t|
+    t.string :region, null: false, limit: 10
+    t.integer :number, null: false
+    t.integer :shop_number
+    t.bigint :post_id
+    t.integer :amount, null: false
+  end
+  add_index :sales, %i[region shop_number amount number]
 end
 
 class Post < ActiveRecord::Base
@@ -70,6 +82,18 @@ end
 class Link < ActiveRecord::Base
   belongs_to :post
   belongs_to :subject, polymorphic: true
+end
+
+class Shop < ActiveRecord::Base
+  self.primary_key = %i[region number]
+  has_many :sales, foreign_key: %i[region shop_number]
+  has_many :distinct_sales, -> { distinct }, class_name: "Sale", foreign_key: %i[region shop_number]
+  has_many :posts, through: :sales
+end
+
+class Sale < ActiveRecord::Base
+  self.primary_key = %i[region number]
+  belongs_to :post
 end
 
 module Types

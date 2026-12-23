@@ -80,7 +80,7 @@ v0.1 では次を扱わない。
 - has_many :through と polymorphic な関連（v0.2）
 - 親ごとのオフセット指定
 - ActiveRecord 以外のデータ源（Sequel、外部 API など）
-- 複合主キー（v0.3 以降で検討）
+- 複合の外部キーをまたぐ has_many :through（子の複合主キーと、直接の has_many の複合外部キーは 2026-12-23 に実装）
 - 結果のキャッシュ
 - 件数や存在確認だけを返すフィールド。graphql-sources の ActiveRecordCount と ActiveRecordExists で足りる[6]
 
@@ -402,7 +402,7 @@ SQL の本数を数えるテストもこのイベントを使う。
 |---|---|---|
 | v0.1 | has_many（直接）、first / after、totalCount、`top_n`、ウィンドウ関数版、両方の実行エンジン、`verify!` | 差分テストと CI の行列がすべて通る。README に制約を書く |
 | v0.2 | last / before、has_many :through、polymorphic、LATERAL 版と `:auto`、索引の警告 | ベンチマークの結果を README に載せ、既定の戦略を決める |
-| v0.3 | 複合主キーの検討、DB を読むフィールドにバッチ指定を求める RuboCop の cop | 利用者からの要望を見て範囲を決める |
+| v0.3 | 複合主キー（2026-12-23 に実装）、DB を読むフィールドにバッチ指定を求める RuboCop の cop | 利用者からの要望を見て範囲を決める |
 
 ## 15. リスクと対策
 

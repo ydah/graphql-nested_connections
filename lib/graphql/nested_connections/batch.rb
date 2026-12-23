@@ -67,8 +67,9 @@ module GraphQL
       # select_all + instantiate, so the columns the query added are read and dropped instead of becoming attributes.
       def load_rows(query, rows)
         result = select_all(query, "Load")
+        names = target.owners.map { |owner| owner.name.to_s }
         result.each do |row|
-          key = target.owner_type.deserialize(row[target.owner_name])
+          key = target.owner_key(row.values_at(*names))
           record = target.klass.instantiate(row.except(Query::RANK, Target::OWNER), result.column_types)
           target.link(@parents[key], record)
           (rows[key] ||= []) << record
@@ -76,8 +77,8 @@ module GraphQL
       end
 
       def load_counts(relation, counts)
-        select_all(Query.count(relation, target), "Count").rows.each do |key, count|
-          counts[target.owner_type.deserialize(key)] = count
+        select_all(Query.count(relation, target), "Count").rows.each do |*key, count|
+          counts[target.owner_key(key)] = count
         end
       end
 
@@ -107,8 +108,12 @@ module GraphQL
         return plain unless relation.distinct_value || relation.group_values.any? || relation.eager_loading?
 
         associations = relation.preload_values + relation.includes_values + relation.eager_load_values
-        klass.unscoped.where(klass.primary_key => plain.select(klass.arel_table[klass.primary_key]))
-             .preload(associations)
+        if relation.eager_loading?
+          joined = relation.includes_values + relation.eager_load_values
+          plain = plain.unscope(:includes, :eager_load).left_outer_joins(*joined)
+        end
+        key = Array(klass.primary_key).map { |column| klass.arel_table[column] }
+        klass.unscoped.where(Arel::Nodes::Grouping.new(key).in(plain.select(*key).arel)).preload(associations)
       end
 
       def preload(records)
