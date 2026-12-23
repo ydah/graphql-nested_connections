@@ -17,8 +17,7 @@ module RuboCop
       #   # good
       #   nested_connection :comments, Types::CommentType.connection_type, order: { created_at: :desc }
       #
-      # It sees one class body at a time: a resolver method that is inherited or included counts as missing. A type
-      # given in the field's block is not seen.
+      # It sees one class body at a time: a resolver method that is inherited or included counts as missing.
       class UnbatchedConnection < Base
         MSG = "This connection runs a query for every parent. Use `nested_connection` or `resolve_batch:`."
         RESTRICT_ON_SEND = %i[field].freeze
@@ -43,7 +42,7 @@ module RuboCop
           return unless node.receiver.nil? && name&.type?(:sym, :str)
 
           options = options(node)
-          type = options[:type] if type.nil? || type.hash_type?
+          type = options[:type] || block_type(node) if type.nil? || type.hash_type?
           return if options.keys.intersect?(RESOLVED_ELSEWHERE) || !connection?(type, options[:connection])
 
           add_offense(node.loc.selector) if per_parent?(node, name, options)
@@ -56,6 +55,13 @@ module RuboCop
           return {} unless last.hash_type?
 
           last.pairs.select { |pair| pair.key.sym_type? }.to_h { |pair| [pair.key.value, pair.value] }
+        end
+
+        # The type in `field(:comments) { type Types::CommentType.connection_type }`.
+        def block_type(node)
+          body = node.block_node&.body or return
+          calls = body.begin_type? ? body.children : [body]
+          calls.find { |call| call.send_type? && call.method?(:type) && call.arguments.one? }&.first_argument
         end
 
         def connection?(type, option) = option ? option.true_type? : connection_type?(type)

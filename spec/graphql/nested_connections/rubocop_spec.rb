@@ -20,6 +20,11 @@ RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
         ^^^^^ #{message}
         field :tags, [Types::TagType], connection: true
         ^^^^^ #{message}
+        field :views, null: false do
+        ^^^^^ #{message}
+          type Types::ViewType.connection_type
+          argument :query, String
+        end
       end
     RUBY
   end
@@ -51,6 +56,7 @@ RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
         field :title, String
         field :latest, Types::CommentConnection, connection: false
         field :links, resolver: Resolvers::Links
+        field(:summary) { type String }
         field :name
         field(*args)
 
