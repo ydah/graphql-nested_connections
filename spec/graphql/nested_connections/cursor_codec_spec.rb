@@ -37,7 +37,8 @@ RSpec.describe GraphQL::NestedConnections::CursorCodec do
     [nil, "the wrong number of values"],
     [nil, "an uncastable value"],
     [nil, "a number too large for its column"],
-    [nil, "a string with a NUL character"]
+    [nil, "a string with a NUL character"],
+    [nil, "null for a column that is NOT NULL"]
   ].each_with_index do |(cursor, description), index|
     it "rejects a cursor that is #{description}" do
       cursor ||= [
@@ -46,9 +47,18 @@ RSpec.describe GraphQL::NestedConnections::CursorCodec do
         encode_raw(["nc1", 1, 1]),
         encode_raw(["nc1", 1, "not a time", 1]),
         encode_raw(["nc1", 1, "2026-01-01T00:00:00Z", 10**30]),
-        encode_raw(["nc1", 1, "2026-01-01T00:00:00Z\0", 1])
+        encode_raw(["nc1", 1, "2026-01-01T00:00:00Z\0", 1]),
+        encode_raw(["nc1", 1, nil, 1])
       ][index]
       expect { codec.decode(context, cursor, target) }.to raise_error(GraphQL::ExecutionError, "Invalid cursor")
     end
+  end
+
+  it "takes null only as null for a nullable column" do
+    nullable = schema_with(order: { edited_at: :asc }).query.fields["posts"].type.unwrap
+                                                      .nested_connection_configs[:comments][nil].target(Post)
+    expect(codec.decode(context, encode_raw(["nc1", 1, nil, 2]), nullable).values).to eq([nil, 2])
+    expect { codec.decode(context, encode_raw(["nc1", 1, "not a time", 2]), nullable) }
+      .to raise_error(GraphQL::ExecutionError, "Invalid cursor")
   end
 end

@@ -46,17 +46,17 @@ module GraphQL
         raise invalid if values.any? { |value| value.is_a?(String) && value.include?("\0") }
 
         values = target.order.zip(values).map do |(column, _), value|
+          next if value.nil? && target.nullable?(column)
           next Float::INFINITY * value.fetch(INFINITY) if value.is_a?(Hash) && target.infinity?
 
           type = stored_type(target, column)
           decoded = type.deserialize(value)
           stored = type.serialize(decoded) # raises for a number the column cannot hold
-          next decoded if decoded.nil? || type.equal?(target.klass.type_for_attribute(column))
+          raise invalid if decoded.nil?
+          next decoded if type.equal?(target.klass.type_for_attribute(column))
 
           Arel::Nodes::Quoted.new(stored) # a condition would normalize the value
         end
-        raise invalid if values.any?(nil)
-
         Cursor.new(parent_key: parent_key, values: values)
       rescue StandardError
         # The cursor comes from the client, so any decoding failure is the client's error, not ours.

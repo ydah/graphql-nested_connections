@@ -10,9 +10,8 @@ module GraphQL
       REVERSE = { asc: :desc, desc: :asc }.freeze
 
       def self.page(strategy, base, target, plan, after, before, keys)
-        table = target.klass.arel_table
-        base = base.where(keyset(table, target.order, after.values)) if after
-        base = base.where(keyset(table, reverse(target.order), before.values)) if before
+        base = base.where(keyset(target, target.order, after.values)) if after
+        base = base.where(keyset(target, reverse(target.order), before.values)) if before
         order = plan.backward? ? reverse(target.order) : target.order
         public_send(strategy, base, target, order, plan.size + 1, keys)
       end
@@ -74,14 +73,32 @@ module GraphQL
       # Rows strictly after the cursor in the given order, expanded instead of a row-value comparison because
       # databases differ in whether (a, b) < (x, y) can use an index. The first column's own bound is implied by the
       # rest, but lets an index start at the cursor instead of reading every row before it.
-      def self.keyset(table, order, values)
-        after = order.each_index.map do |i|
+      def self.keyset(target, order, values)
+        table = target.klass.arel_table
+        after = order.each_index.filter_map do |i|
           equal = order.first(i).zip(values).map { |(column, _), value| table[column].eq(value) }
-          column, direction = order[i]
-          [*equal, table[column].public_send(direction == :desc ? :lt : :gt, values[i])].reduce(:and)
+          beyond = beyond(target, *order[i], values[i])
+          [*equal, beyond].reduce(:and) if beyond
         end.reduce(:or)
         column, direction = order.first
-        table[column].public_send(direction == :desc ? :lteq : :gteq, values.first).and(after)
+        first = beyond(target, column, direction, values.first, or_equal: true)
+        first ? first.and(after) : after
+      end
+
+      # The condition for a value of the column to come after the given one, or nil when it says nothing: no value does,
+      # or with or_equal: every value does.
+      def self.beyond(target, column, direction, value, or_equal: false)
+        attribute = target.klass.arel_table[column]
+        nulls_last = target.nulls_last?(column, direction)
+        if value.nil?
+          return (attribute.eq(nil) if nulls_last) if or_equal
+
+          return nulls_last ? nil : attribute.not_eq(nil)
+        end
+
+        operator = direction == :desc ? :lt : :gt
+        condition = attribute.public_send(or_equal ? :"#{operator}eq" : operator, value)
+        nulls_last ? condition.or(attribute.eq(nil)) : condition
       end
     end
   end

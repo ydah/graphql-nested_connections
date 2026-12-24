@@ -42,10 +42,6 @@ RSpec.describe GraphQL::NestedConnections::Config do
     expect { verify(association: :titled_comments) }.to raise_error(error, /depends on the parent record/)
   end
 
-  it "rejects a nullable order column" do
-    expect { verify(order: { edited_at: :desc }) }.to raise_error(error, /comments.edited_at must be NOT NULL/)
-  end
-
   it "rejects an unknown order column" do
     expect { verify(order: { nope: :desc }) }.to raise_error(error, /comments.nope does not exist/)
   end

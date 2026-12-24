@@ -61,7 +61,7 @@ knows the inverse association).
 | Option | Default | Meaning |
 |---|---|---|
 | `association:` | the field name | A `has_many` on the parent model, direct, `as:`, or `through:` other associations, or a `has_and_belongs_to_many`. Its scope applies, except that `order:` replaces the scope's order; a scope with `limit` or `offset` raises `ConfigurationError` |
-| `order:` | `{}` | Columns and directions. The primary key is appended when missing, so the order is unique. Every column must be `NOT NULL` |
+| `order:` | `{}` | Columns and directions. The primary key is appended when missing, so the order is unique. NULLs come where the database puts them; see [Ordering by a nullable column](#ordering-by-a-nullable-column) |
 | `orders:` | none | Several named orders for the client to choose from, in place of `order:`; see [Letting the client choose the order](#letting-the-client-choose-the-order) |
 | `filter:` | none | Narrows the children by arguments of your own; see [Filtering by arguments](#filtering-by-arguments) |
 | `cursor_scope:` | `:parent` | `:parent` applies an `after` cursor only to the parent it came from and returns an error for the others. `:global` applies it to every parent |
@@ -89,6 +89,13 @@ nested_connection :comments, Types::CommentConnection,
 This adds an argument to the field, `orderBy: PostCommentsOrder = NEWEST`, whose enum has a value for each order. The
 first order is the default. A cursor works only with the order it was made for and gives an `Invalid cursor` error with
 another, so renaming an order invalidates its cursors. `verify!` checks the columns and indexes of every order.
+
+### Ordering by a nullable column
+
+Children whose column is NULL come where the database puts them, as with `order` in Active Record: PostgreSQL treats
+NULL as larger than every value, and MySQL and SQLite as smaller. So `{ published_at: :desc }` starts with the
+unpublished children on PostgreSQL and ends with them elsewhere. Leave them out with a scope on the association if they
+should not appear.
 
 ### Filtering by arguments
 
@@ -139,7 +146,7 @@ GraphQL::NestedConnections.verify!(AppSchema)
 ```
 
 It raises `GraphQL::NestedConnections::ConfigurationError` for a missing association, an association that is not a
-`has_many`, a scope that takes the parent as an argument, a nullable or missing order column, or a field with
+`has_many`, a scope that takes the parent as an argument, a missing order column, or a field with
 no page size. It warns when the child table has no index on the foreign key followed by the order columns (for
 `through:`, when the through table has none on its foreign key), such as:
 

@@ -3,6 +3,7 @@
 ### Added
 
 - `last` and `before`
+- `order:` and `orders:` take nullable columns, which raised `ConfigurationError`
 - `filter:` narrows the children by arguments that the field defines in a block. The block used to be ignored
 - `orders:` adds an `orderBy` argument with which the client chooses one of several named orders
 - `has_and_belongs_to_many`, and `has_many :through` associations that go through others

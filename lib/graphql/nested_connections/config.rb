@@ -144,7 +144,9 @@ module GraphQL
         columns.each_key do |column|
           definition = klass.columns_hash[column]
           error!("#{klass.table_name}.#{column} does not exist") unless definition
-          error!("order column #{klass.table_name}.#{column} must be NOT NULL") if definition.null
+          if definition.null && Array(klass.primary_key).include?(column)
+            error!("primary key column #{klass.table_name}.#{column} must be NOT NULL")
+          end
           if inexact?(klass, definition)
             error!("a cursor cannot hold the exact value of #{klass.table_name}.#{column} (#{definition.sql_type})")
           end

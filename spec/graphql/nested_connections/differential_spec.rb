@@ -31,6 +31,8 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
     label_notes: { id: :desc }
   }
 
+  nullable = { "Comment" => %i[edited_at reviewed_post_id], "Note" => [:score], "Tag" => [:weight], "Post" => [:title] }
+
   def sample(random, count, from) = Array.new(from.empty? ? 0 : random.rand(0..count)) { from.sample(random: random) }
 
   def insert(model, rows)
@@ -40,12 +42,16 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
   end
 
   def create_data(random)
-    posts = insert(Post, Array.new(random.rand(1..12)) { |i| { title: "p#{i}" } })
+    posts = insert(Post, Array.new(random.rand(1..12)) { { title: ["p", "q", nil].sample(random: random) } })
     comments = insert(Comment, sample(random, 150, posts).map do |id|
       { post_id: id, spam: random.rand < 0.3,
-        created_at: TestData::BASE_TIME + random.rand(0..5) + Rational(random.rand(0..2), 1_000_000) }
+        created_at: TestData::BASE_TIME + random.rand(0..5) + Rational(random.rand(0..2), 1_000_000),
+        edited_at: (TestData::BASE_TIME + random.rand(0..2) if random.rand < 0.6),
+        reviewed_post_id: (random.rand(0..2) if random.rand < 0.6) }
     end)
-    tags = insert(Tag, Array.new(20) { { name: ("a".."z").to_a.sample(random: random) } })
+    tags = insert(Tag, Array.new(20) do
+      { name: ("a".."z").to_a.sample(random: random), weight: [nil, 1, 2].sample(random: random) }
+    end)
     insert(Tagging, sample(random, 150, posts).map do |id|
       { post_id: id, tag_id: tags.sample(random: random), hidden: random.rand < 0.3 }
     end)
@@ -54,7 +60,9 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
     Labeling.insert_all(labels) if labels.any?
     owners = { "Post" => posts, "Comment" => comments, "Tag" => tags }
     insert(Note, sample(random, 200, owners.keys).flat_map do |type|
-      sample(random, 1, owners[type]).map { |id| { owner_type: type, owner_id: id, rank: random.rand(0..5) } }
+      sample(random, 1, owners[type]).map do |id|
+        { owner_type: type, owner_id: id, rank: random.rand(0..5), score: [nil, 1, 2].sample(random: random) }
+      end
     end)
     insert(Link, sample(random, 100, posts).map do |id|
       { post_id: id, subject_type: %w[Post Tag].sample(random: random), subject_id: posts.sample(random: random) }
@@ -90,9 +98,12 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
   cases.each do |association, strategy|
     it "matches for #{association} with #{strategy} in 200 random cases (seed #{seed})" do
       filter = ->(children, _context, max_id: nil) { max_id ? children.where(id: ..max_id) : children }
+      columns = nullable.fetch(Post.reflect_on_association(association).klass.name)
+      named = { given: orders[association], by_id: { id: :asc }, nulls_asc: columns.to_h { |column| [column, :asc] },
+                nulls_mixed: columns.zip(%i[desc asc]).to_h }
       schema = schema_with(:comments, Types::RecordConnection,
                            association: association, max_page_size: 10, strategy: strategy,
-                           order: {}, orders: { given: orders[association], by_id: { id: :asc } }, filter: filter) do
+                           order: {}, orders: named, filter: filter) do
         argument :max_id, Integer, required: false
       end
       configs = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments]

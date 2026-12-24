@@ -108,10 +108,7 @@ RSpec.describe "composite keys" do
 
   it "asks for an index on all the key's columns" do
     schema = schema_with(:comments, Types::RecordConnection, association: :sales, parent: Shop,
-                                                             order: { post_id: :asc })
-    expect { GraphQL::NestedConnections.verify!(schema) }
-      .to raise_error(GraphQL::NestedConnections::ConfigurationError, /post_id must be NOT NULL/)
-    schema = schema_with(:comments, Types::RecordConnection, association: :sales, parent: Shop, order: { number: :asc })
+                                                             order: { number: :asc })
     expect { GraphQL::NestedConnections.verify!(schema) }
       .to output(/index on sales \(region, shop_number, number\)/).to_stderr
     schema = schema_with(:comments, Types::RecordConnection, association: :sales, parent: Shop, order: { amount: :asc })

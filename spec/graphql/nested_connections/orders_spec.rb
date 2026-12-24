@@ -50,9 +50,9 @@ RSpec.describe "orders: of a nested connection" do
   end
 
   it "checks every order" do
-    broken = schema_with(order: {}, orders: orders.merge(edited: { edited_at: :desc }))
+    broken = schema_with(order: {}, orders: orders.merge(broken: { nope: :desc }))
     expect { GraphQL::NestedConnections.verify!(broken) }
-      .to raise_error(GraphQL::NestedConnections::ConfigurationError, /edited_at must be NOT NULL/)
+      .to raise_error(GraphQL::NestedConnections::ConfigurationError, /comments.nope does not exist/)
   end
 
   it "rejects order: next to orders:" do

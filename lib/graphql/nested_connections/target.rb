@@ -117,6 +117,12 @@ module GraphQL
       # Active Record compares numbers with the text 'Infinity' on SQLite, and every number is less than a text.
       def infinity? = adapter.match?(/postg/i)
 
+      def nullable?(column) = klass.columns_hash[column].null
+
+      # Where the database puts NULL by itself, which is where its indexes have it: PostgreSQL after every value, the
+      # others before.
+      def nulls_last?(column, direction) = nullable?(column) && (direction == :asc) == adapter.match?(/postg/i)
+
       def indexes
         model = @holder.klass
         model.with_connection { |connection| connection.indexes(model.table_name) }.map { |i| Array(i.columns) }

@@ -16,6 +16,7 @@ ActiveRecord::Schema.define do
   add_index :comments, %i[post_id created_at id], order: { created_at: :desc, id: :desc }
   create_table :tags, force: true do |t|
     t.string :name, null: false
+    t.integer :weight
   end
   create_table :taggings, force: true do |t|
     t.references :post, null: false
@@ -29,6 +30,7 @@ ActiveRecord::Schema.define do
   create_table :notes, force: true do |t|
     t.references :owner, polymorphic: true, null: false
     t.integer :rank, null: false
+    t.integer :score
   end
   create_table :links, force: true do |t|
     t.bigint :post_id, null: false
