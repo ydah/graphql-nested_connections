@@ -2,6 +2,7 @@
 
 ### Added
 
+- `counter_cache: true` takes `totalCount` from the association's counter cache
 - `last` and `before`
 - `order:` and `orders:` take nullable columns, which raised `ConfigurationError`
 - `filter:` narrows the children by arguments that the field defines in a block. The block used to be ignored

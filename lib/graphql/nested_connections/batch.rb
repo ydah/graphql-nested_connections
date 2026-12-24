@@ -35,6 +35,7 @@ module GraphQL
       def counts
         @counts ||= begin
           counts = @after || @before || @rows.nil? ? {} : complete_pages
+          counts = cached_counts.merge(counts) if @config.counter_cache? && !@narrowed
           uncounted = @parents.keys - counts.keys
           @count_query = uncounted.any?
           slices(uncounted).each { |keys| load_counts(target.for_parents(@base, keys), counts) }
@@ -62,6 +63,12 @@ module GraphQL
 
       def complete_pages
         @parents.keys.to_h { |key| [key, rows.fetch(key, []).size] }.select { |_, size| size <= @plan.size }
+      end
+
+      # Without the parents that were loaded without the column.
+      def cached_counts
+        column = target.counter_cache_column
+        @parents.transform_values { |parent| parent[column] if parent.has_attribute?(column) }.compact
       end
 
       # select_all + instantiate, so the columns the query added are read and dropped instead of becoming attributes.
@@ -97,11 +104,13 @@ module GraphQL
       def base_relation
         node_type = @config.field.type.unwrap
         node_type = node_type.node_type if node_type.respond_to?(:node_type)
-        filtered = @config.filter(target.relation, @plan.filter, context)
-        scoped = node_type.scope_items(filtered, context)
+        children = target.relation
+        scoped = node_type.scope_items(@config.filter(children, @plan.filter, context), context)
         unless scoped.is_a?(ActiveRecord::Relation)
           raise ConfigurationError, "#{node_type.graphql_name}.scope_items must return an ActiveRecord::Relation"
         end
+
+        @narrowed = !scoped.equal?(children)
         if scoped.limit_value || scoped.offset_value
           raise ConfigurationError, "#{@config.field.path}: a limit or offset would apply to all parents together"
         end

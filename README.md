@@ -73,6 +73,7 @@ knows the inverse association).
 | `orders:` | none | Several named orders for the client to choose from, in place of `order:`; see [Letting the client choose the order](#letting-the-client-choose-the-order) |
 | `filter:` | none | Narrows the children by arguments of your own; see [Filtering by arguments](#filtering-by-arguments) |
 | `cursor_scope:` | `:parent` | `:parent` applies an `after` cursor only to the parent it came from and returns an error for the others. `:global` applies it to every parent |
+| `counter_cache:` | `false` | `true` takes `totalCount` from the association's counter cache; see [Counting many children](#counting-many-children) |
 | `strategy:` | `:auto` | How the page query cuts each parent's page; see [Strategies](#strategies) |
 | `max_parents_per_query:` | `1000` | Parents per `IN (...)` list; larger batches run one page query (and one count query) per slice |
 | `model:` | the model named like the type | The parent model, used only by `verify!` when the type's GraphQL name differs from the model's name |
@@ -120,6 +121,16 @@ end
 `filter:` gets the relation of all parents' children, the query context and the field's own arguments, and returns an
 `ActiveRecord::Relation`. It applies to the page and to `totalCount`, before `scope_items`. Fields with the same
 arguments still load together. Arguments without a `filter:` raise `ConfigurationError`.
+
+### Counting many children
+
+Unlike a page, `totalCount` takes longer the more children a parent has, because the database counts all of them. If the
+association has a [counter cache](https://guides.rubyonrails.org/association_basics.html#options-for-belongs-to-counter-cache),
+pass `counter_cache: true` to read that column of the parent instead. The counts then run no query.
+
+Like `post.comments.size`, this returns what the column held when the parent was loaded. The children are still counted
+when `filter:` or `scope_items` returns another relation than it was given, and when the parent was loaded without the
+column.
 
 ### Strategies
 

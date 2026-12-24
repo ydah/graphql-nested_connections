@@ -4,6 +4,7 @@ ActiveRecord::Schema.verbose = false
 ActiveRecord::Schema.define do
   create_table :posts, force: true do |t|
     t.string :title
+    t.integer :counted_comments_count
   end
   create_table :comments, force: true do |t|
     t.bigint :post_id, null: false
@@ -114,6 +115,7 @@ class Post < ActiveRecord::Base
   has_many :label_notes, through: :labels, source: :notes
   has_many :links
   has_many :linked_posts, through: :links, source: :subject, source_type: "Post"
+  has_many :counted_comments, class_name: "Comment", counter_cache: :counted_comments_count
   has_many :titled_comments, ->(post) { where(body: post.title) }, class_name: "Comment"
 end
 

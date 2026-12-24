@@ -15,7 +15,7 @@ module GraphQL
       attr_reader :field, :association, :order, :model, :cursor_scope, :max_parents_per_query, :limit
 
       def initialize(field:, association:, order:, model:, cursor_scope:, max_parents_per_query:, strategy: :auto,
-                     limit: nil, order_name: nil, filter: nil)
+                     limit: nil, order_name: nil, filter: nil, counter_cache: false)
         @field = field
         error!("strategy must be one of #{STRATEGIES}") unless STRATEGIES.include?(strategy)
         error!("cursor_scope must be one of #{CURSOR_SCOPES}") unless CURSOR_SCOPES.include?(cursor_scope)
@@ -28,6 +28,7 @@ module GraphQL
         @limit = limit
         @order_name = order_name
         @filter = filter
+        @counter_cache = counter_cache
         @targets = {}
       end
 
@@ -39,6 +40,8 @@ module GraphQL
           inherited && inherited.first.equal?(inherited.last) ? target(base) : build_target(parent_class)
         end
       end
+
+      def counter_cache? = @counter_cache
 
       # :window, :lateral or :union.
       def strategy(target) = @strategy == :auto ? target.best_strategy : @strategy
@@ -103,6 +106,9 @@ module GraphQL
         error!("#{parent_class.name} has no association #{association.inspect}") unless reflection
         verify_reflection!(reflection)
         target = Target.new(parent_class, reflection, full_order(reflection.klass), @order_name)
+        if counter_cache? && !target.counter_cache_column
+          error!("counter_cache: #{association} has no active counter cache in #{parent_class.name}")
+        end
         obstacle = target.obstacle(@strategy)
         error!("strategy: #{@strategy.inspect} #{obstacle}") if obstacle
         target

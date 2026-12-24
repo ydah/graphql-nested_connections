@@ -51,6 +51,14 @@ module GraphQL
         end)
       end
 
+      # The parent's column that Active Record's own post.comments.size reads, or nil.
+      def counter_cache_column
+        return unless @reflection.has_active_cached_counter?
+
+        column = @reflection.counter_cache_column
+        column if @parent_class.columns_hash.key?(column)
+      end
+
       # The children with the association's conditions, before they are limited to some parents.
       def relation
         relation = scoped

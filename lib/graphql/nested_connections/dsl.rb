@@ -10,7 +10,8 @@ module GraphQL
       end
 
       def nested_connection(name, type, association: name, order: {}, orders: nil, model: nil, cursor_scope: :parent,
-                            max_parents_per_query: 1000, strategy: :auto, filter: nil, extras: [], **, &)
+                            max_parents_per_query: 1000, strategy: :auto, filter: nil, counter_cache: false,
+                            extras: [], **, &)
         raise ConfigurationError, "#{graphql_name}.#{name}: pass order: or orders:, not both" if orders && order.any?
 
         batch_method = :"__nc_#{name}"
@@ -19,7 +20,8 @@ module GraphQL
         configs = (orders || { nil => order }).to_h do |order_name, columns|
           [order_name, Config.new(field: field, association: association, order: columns, model: model,
                                   cursor_scope: cursor_scope, max_parents_per_query: max_parents_per_query,
-                                  strategy: strategy, order_name: order_name, filter: filter)]
+                                  strategy: strategy, order_name: order_name, filter: filter,
+                                  counter_cache: counter_cache)]
         end
         nested_connection_configs[field.original_name] = configs
         add_order_argument(field, orders.keys) if orders
