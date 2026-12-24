@@ -12,10 +12,11 @@
 - `has_many :through` (including `source_type:`) and polymorphic `has_many ... as:` associations
 - Composite primary and foreign keys
 - `NestedConnections/UnbatchedConnection`, a RuboCop cop that finds connection fields that run a query for every parent
-- `strategy:`, with `:lateral` (PostgreSQL) and `:union` (PostgreSQL and MySQL) running one `LIMIT` per parent. The default, `:auto`, uses them when an index starts with the foreign key
+- `strategy:`, with `:lateral` (PostgreSQL) and `:union` running one `LIMIT` per parent. The default, `:auto`, uses them when an index starts with the foreign key
 
 ### Changed
 
+- SQLite runs one `LIMIT` per parent (`strategy: :union`) when an index starts with the foreign key. It read all children of the loaded parents, and took 379 ms instead of 1.2 ms for 5 parents with 100,000 children each
 - Selecting only `totalCount` no longer loads a page, and `totalCount` is not queried for parents whose children all fit on the page
 - Loaded children are linked to their parent record through the inverse association
 - The legacy runtime reads the arguments and the selection of a field once instead of once per parent

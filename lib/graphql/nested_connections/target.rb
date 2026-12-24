@@ -106,7 +106,7 @@ module GraphQL
       # Why the strategy cannot work here, or nil.
       def obstacle(strategy)
         case strategy
-        when :union then "needs PostgreSQL or MySQL" unless adapter.match?(/postg|mysql|trilogy/i)
+        when :union then "needs PostgreSQL, MySQL or SQLite" unless adapter.match?(/postg|mysql|trilogy|sqlite/i)
         when :lateral
           if !adapter.match?(/postg/i) then "needs PostgreSQL"
           elsif through? then "cannot go through another association"
@@ -119,8 +119,10 @@ module GraphQL
       end
 
       # SQLite allows expressions 1000 levels deep, and Active Record's condition on several columns takes one per key.
-      # Half of that leaves room for scopes.
-      def max_parents = (500 if @owner_columns.size > 1 && adapter.match?(/sqlite/i))
+      # Half of that leaves room for scopes. It also allows 500 SELECTs in a UNION ALL.
+      def max_parents(strategy = nil) = (500 if sqlite? && (@owner_columns.size > 1 || strategy == :union))
+
+      def sqlite? = adapter.match?(/sqlite/i)
 
       # Active Record compares numbers with the text 'Infinity' on SQLite, and every number is less than a text.
       def infinity? = adapter.match?(/postg/i)

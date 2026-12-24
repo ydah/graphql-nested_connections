@@ -23,7 +23,7 @@ module GraphQL
       def rows
         @rows ||= begin
           rows = {}
-          slices(@parents.keys).each do |keys|
+          slices(@parents.keys, @config.strategy(target)).each do |keys|
             load_rows(Query.page(strategy, @base, target, @plan, @after, @before, keys), rows)
           end
           preload(rows.values.flatten)
@@ -59,7 +59,9 @@ module GraphQL
 
       private
 
-      def slices(keys) = keys.each_slice([@config.max_parents_per_query, target.max_parents].compact.min)
+      def slices(keys, strategy = nil)
+        keys.each_slice([@config.max_parents_per_query, target.max_parents(strategy)].compact.min)
+      end
 
       def complete_pages
         @parents.keys.to_h { |key| [key, rows.fetch(key, []).size] }.select { |_, size| size <= @plan.size }

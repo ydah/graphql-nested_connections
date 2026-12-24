@@ -47,6 +47,16 @@ RSpec.describe GraphQL::NestedConnections::Loader do
     expect(connections.map(&:total_count)).to eq([0, 1, 2, 0, 1])
   end
 
+  it "loads more parents than SQLite takes SELECTs in a UNION ALL" do
+    Post.insert_all(Array.new(501) { { title: "many" } })
+    parents = Post.where(title: "many").order(:id).to_a
+    { parents.first => "a", parents.last => "b" }.each do |post, body|
+      Comment.create!(post: post, body: body, created_at: Time.at(0))
+    end
+    bodies = load(parents).map { |connection| connection.nodes.map(&:body) }
+    expect(bodies).to eq([["a"], *([[]] * 499), ["b"]])
+  end
+
   it "counts lazily, once for the whole batch, when totalCount was not selected" do
     connections = load(posts)
     expect { connections.each(&:total_count) }.to make_sql_queries(1)

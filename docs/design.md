@@ -221,7 +221,23 @@ v0.2 で実装した形は、以下の当初の案と次の点が違う。
 
 - 親のキーは `unnest` ではなく、親のテーブルから `SELECT DISTINCT posts.id ... WHERE posts.id IN (...)` で取る。キーの型を SQL に書かずに済む。親と子が別のデータベースにあるときは使えない
 - MySQL では LATERAL を使わない。LATERAL の中では索引の順を使わず、親の子をすべて並べ替えるため、window と時間が変わらなかった（docs/benchmarks.md）。親ごとの `SELECT ... WHERE post_id = 1 ORDER BY ... LIMIT 11` を `UNION ALL` でつなぐ
-- has_many :through では、どちらも親の子をすべて読むことになるので、`:auto` はウィンドウ関数版を使う
+- SQLite には LATERAL がないので、MySQL と同じく `UNION ALL` でつなぐ。SQLite は `UNION ALL` の項をかっこで囲めないため、各項を `SELECT * FROM (...)` にする。つなげるのは 500 項までなので、親を 500 件ずつに分ける。gem を通した時間の中央値は次のとおり（SQLite 3.54.1、1 ページ 10 件、2026-12-24）
+
+  | 親 × 子 | window | union |
+  |---|---|---|
+  | 100 × 10 | 14 ms | 18 ms |
+  | 500 × 10 | 68 ms | 94 ms |
+  | 100 × 1,000 | 68 ms | 17 ms |
+  | 5 × 100,000 | 379 ms | 1.2 ms |
+  | 1 × 100,000 の 50,000 件目の後 | 39 ms | 0.6 ms |
+
+- has_many :through では、どちらも親の子をすべて読むことになるので、`:auto` はウィンドウ関数版を使う。ほかの形も PostgreSQL 14 で生の SQL を交互に 9 回ずつ測ったが、採用しなかった（子の表は 10 万行、ms、中央値、2026-12-24）。LATERAL は、子の多い親では速いが、子の少ない親が並ぶよくある形で大きく遅くなった（原因の実行計画は見ていない）
+
+  | 親 × 子 | 今の形 | 主キーだけで順位を付けてから本体を読む | LATERAL（中間表を DISTINCT） | LATERAL（EXISTS） |
+  |---|---|---|---|---|
+  | 100 × 20 | 7.6 | 28.6 | 655 | 3,441 |
+  | 40 × 1,000 | 64.6 | 39.6 | 255 | 26.9 |
+  | 2 × 50,000 | 115 | 107 | 29.2 | 0.4 |
 
 当初の案：
 
@@ -265,7 +281,7 @@ ORDER BY parent.ord, c.created_at DESC, c.id DESC
 
 PostgreSQL 16 の実行計画では、ウィンドウ関数版の WindowAgg に `Run Condition: (row_number() OVER (?) <= 3)` が付き、順位の計算を早めに打ち切っていた。それでも、索引から子の行を読む範囲は親に属するすべての行になる（Bitmap Heap Scan）。LATERAL 版は親ごとに LIMIT で止まる。既定の戦略は、作業手順書のベンチマークの結果を見て決める（§16）。
 
-設定では `strategy:` に `:auto`（既定）、`:window`、`:lateral`、`:union` を選べる。`:auto` は、外部キーで始まる索引があれば、PostgreSQL で LATERAL、MySQL で UNION ALL を使う。それ以外ではウィンドウ関数を使う。索引がないと、親ごとの `LIMIT` は親の数だけ子テーブル全体を読むためである。
+設定では `strategy:` に `:auto`（既定）、`:window`、`:lateral`、`:union` を選べる。`:auto` は、外部キーで始まる索引があれば、PostgreSQL で LATERAL、MySQL と SQLite で UNION ALL を使う。それ以外ではウィンドウ関数を使う。索引がないと、親ごとの `LIMIT` は親の数だけ子テーブル全体を読むためである。
 
 ### 7.4 索引
 

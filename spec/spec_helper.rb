@@ -11,7 +11,7 @@ DB_CONFIGS = {
 ActiveRecord::Base.establish_connection(DB_CONFIGS.fetch(ENV.fetch("DB", "sqlite3")))
 
 # The strategies the database under test supports; the last one is what :auto picks for an indexed has_many.
-STRATEGIES = { "sqlite3" => %i[window], "postgresql" => %i[window union lateral], "mysql" => %i[window union] }
+STRATEGIES = { "sqlite3" => %i[window union], "postgresql" => %i[window union lateral], "mysql" => %i[window union] }
              .fetch(ENV.fetch("DB", "sqlite3"))
 
 Dir[File.join(__dir__, "support/**/*.rb")].each { |f| require f }

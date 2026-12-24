@@ -50,11 +50,12 @@ module GraphQL
                       target, order)
       end
 
-      # The same LIMIT per parent for MySQL, which sorts all of a parent's children inside LATERAL and uses the index
-      # order only when the parent's key is a constant.
+      # The same LIMIT per parent for SQLite, which has no LATERAL, and for MySQL, which sorts all of a parent's
+      # children inside LATERAL and uses the index order only when the parent's key is a constant.
       def self.union(parts, target, order, limit, keys)
         pages = keys.map do |key|
-          "(#{limited(parts.map { |part| target.for_parents(part, [key]) }, target, order, limit)})"
+          page = limited(parts.map { |part| target.for_parents(part, [key]) }, target, order, limit)
+          target.sqlite? ? "SELECT * FROM (#{page})" : "(#{page})" # SQLite takes no parentheses around a SELECT here
         end
         limited_pages("(#{pages.join(" UNION ALL ")}) #{PAGE}", target, order)
       end
