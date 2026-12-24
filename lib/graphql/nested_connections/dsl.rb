@@ -31,8 +31,10 @@ module GraphQL
           config, plan = choose.call(lookahead, context, arguments)
           Loader.call(config, objects, context, plan)
         end
+        # Called for every parent. Each place in the query has the same arguments for all of them.
         define_method(field.method_sym) do |lookahead:, **arguments|
-          config, plan = choose.call(lookahead, context, arguments)
+          chosen = context.namespace(:nested_connections)
+          config, plan = chosen[[field, lookahead.ast_nodes]] ||= choose.call(lookahead, context, arguments)
           dataload(Source, config, plan, context, object)
         end
         field

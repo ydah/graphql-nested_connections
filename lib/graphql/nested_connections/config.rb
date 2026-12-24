@@ -10,6 +10,7 @@ module GraphQL
       STRATEGIES = %i[auto window lateral union].freeze
 
       PAGE_ARGUMENTS = %i[first last after before].freeze
+      NO_ARGUMENTS = {}.freeze
 
       attr_reader :field, :association, :order, :model, :cursor_scope, :max_parents_per_query, :limit
 
@@ -44,6 +45,8 @@ module GraphQL
 
       # The arguments among those of the field's method, which also gets extras, that filter: takes.
       def filter_arguments(given)
+        return NO_ARGUMENTS if filter_argument_names.empty?
+
         verify_filter!
         given.slice(*filter_argument_names)
       end
