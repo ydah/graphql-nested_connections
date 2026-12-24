@@ -4,8 +4,9 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
   seed = Integer(ENV.fetch("SEED", Random.new_seed))
 
   selections = "totalCount pageInfo { hasNextPage hasPreviousPage } nodes { id }"
-  arguments = "(first: $first, last: $last, after: $after, before: $before)"
-  query = "query($id: ID, $first: Int, $last: Int, $after: String, $before: String) { " \
+  arguments = "(first: $first, last: $last, after: $after, before: $before, orderBy: $order, maxId: $maxId)"
+  query = "query($id: ID, $first: Int, $last: Int, $after: String, $before: String, " \
+          "$order: PostCommentsOrder, $maxId: Int) { " \
           "posts(id: $id) { comments#{arguments} { #{selections} } } }"
 
   # Every association here reaches its children in a different way.
@@ -88,13 +89,14 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
 
   cases.each do |association, strategy|
     it "matches for #{association} with #{strategy} in 200 random cases (seed #{seed})" do
+      filter = ->(children, _context, max_id: nil) { max_id ? children.where(id: ..max_id) : children }
       schema = schema_with(:comments, Types::RecordConnection,
-                           association: association, max_page_size: 10, order: orders[association],
-                           strategy: strategy)
-      target = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments][nil].target(Post)
+                           association: association, max_page_size: 10, strategy: strategy,
+                           order: {}, orders: { given: orders[association], by_id: { id: :asc } }, filter: filter) do
+        argument :max_id, Integer, required: false
+      end
+      configs = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments]
       context = GraphQL::Query.new(schema, "{ __typename }").context
-      sql_order = target.order.to_h
-      cursor = ->(post, c) { c && GraphQL::NestedConnections::CursorCodec.encode(context, target, post.id, c) }
       random = Random.new(seed)
 
       20.times do
@@ -104,20 +106,27 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
           first, last = Array.new(2) { random.rand(0..12) if random.rand < 0.5 }
           # A cursor belongs to one parent, so a case with cursors asks for that parent only.
           post = all.sample(random: random) if random.rand < 0.6
-          children = post ? post.public_send(association).to_a.uniq : []
+          order = configs.keys.sample(random: random)
+          target = configs[order].target(Post)
+          max_id = target.klass.ids.sample(random: random) if random.rand < 0.4
+          relations = (post ? [post] : all).map do |parent|
+            relation = parent.public_send(association).distinct.reorder(target.order.to_h)
+            max_id ? relation.where(id: ..max_id) : relation
+          end
+          children = post ? relations.first.to_a : []
           after, before = Array.new(2) { children.sample(random: random) if random.rand < 0.6 }
-          variables = { "id" => post&.id, "first" => first, "last" => last,
-                        "after" => cursor.call(post, after), "before" => cursor.call(post, before) }
+          cursors = [after, before].map do |child|
+            child && GraphQL::NestedConnections::CursorCodec.encode(context, target, post.id, child)
+          end
+          variables = { "id" => post&.id, "first" => first, "last" => last, "after" => cursors[0],
+                        "before" => cursors[1], "order" => order.to_s.upcase, "maxId" => max_id }
           legacy = schema.execute(query, variables: variables).to_h
           nxt = schema.execute_next(query, variables: variables).to_h
 
           message = "seed #{seed}, #{variables}"
           expect(nxt).to eq(legacy), message
           expect(nxt["data"]["posts"].map { |p| p["comments"] }).to eq(
-            (post ? [post] : all).map do |parent|
-              relation = parent.public_send(association).distinct.reorder(sql_order)
-              expected(context, relation, first, last, after, before)
-            end
+            relations.map { |relation| expected(context, relation, first, last, after, before) }
           ), message
         end
       end
