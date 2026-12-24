@@ -4,12 +4,19 @@ module GraphQL
   module NestedConnections
     # One parent's page of a batch. It ignores the first/after values graphql-ruby fills in.
     class PreloadedConnection < GraphQL::Pagination::Connection
+      # Stands in for the relation of graphql-ruby's connections, whose size a total_count method usually returns.
+      Items = Data.define(:connection) do
+        def size = connection.total_count
+        def count(*) = size
+      end
+
       def initialize(batch, parent_key)
         super(nil, context: batch.context)
         @batch = batch
         @parent_key = parent_key
       end
 
+      def items = Items.new(connection: self)
       def nodes = page[0]
       def has_next_page = page[1]
       def has_previous_page = page[2]

@@ -51,6 +51,14 @@ end
 `posts { comments(first: 10) { totalCount edges { node { body } } } }` now runs one query for the posts, one for
 all their comment pages, and one for all their counts.
 
+In a Rails app, `Types::CommentConnection` can inherit from the generated `Types::BaseConnection` instead. Use it
+wherever you would use `Types::CommentType.connection_type`, since a schema cannot have two types of that name. For
+fields that this gem does not load, it needs a method, which works for both:
+
+```ruby
+def total_count = object.items.size
+```
+
 Each loaded child is linked to its parent record, as `post.comments` would, so `comment.post` runs no query (when Rails
 knows the inverse association).
 

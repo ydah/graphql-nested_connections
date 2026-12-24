@@ -57,6 +57,25 @@ RSpec.describe "nested connections on both runtimes" do
     expect_sql_on_both(3, page_query, variables: { "first" => 2 })
   end
 
+  it "takes a connection type that counts the items of graphql-ruby's connections" do
+    3.times { create_post(3) }
+    query = "{ posts { comments(first: 1) { totalCount nodes { body } } } }"
+    [:size.to_proc, :count.to_proc, ->(items) { items.count(:all) }].each do |count|
+      type = Class.new(GraphQL::Types::Relay::BaseConnection) do
+        graphql_name "CountingConnection"
+        edge_type(Types::CommentType.edge_type)
+        field :total_count, Integer, null: false, resolve_legacy_instance_method: true
+        define_method(:total_count) { count.call(object.items) }
+      end
+      schema = schema_with(:comments, type)
+      %i[execute execute_next].each do |execute|
+        result = nil
+        expect { result = schema.public_send(execute, query) }.to make_sql_queries(3)
+        expect(result.to_h["data"]["posts"].map { |post| post["comments"]["totalCount"] }).to eq([3, 3, 3])
+      end
+    end
+  end
+
   it "does not load a page for a query that selects only totalCount" do
     3.times { create_post(2) }
     expect_sql_on_both(2, "{ posts { comments { totalCount } } }")
