@@ -10,41 +10,49 @@ module GraphQL
       end
 
       def nested_connection(name, type, association: name, order: {}, orders: nil, model: nil, cursor_scope: :parent,
-                            max_parents_per_query: 1000, strategy: :auto, extras: [], **)
+                            max_parents_per_query: 1000, strategy: :auto, filter: nil, extras: [], **, &)
         raise ConfigurationError, "#{graphql_name}.#{name}: pass order: or orders:, not both" if orders && order.any?
 
         batch_method = :"__nc_#{name}"
-        field = field(name, type, resolve_batch: batch_method, extras: extras | [:lookahead], scope: false, **)
+        field = field(name, type, resolve_batch: batch_method, extras: extras | [:lookahead], scope: false, **, &)
         configs = (orders || { nil => order }).to_h do |order_name, columns|
           [order_name, Config.new(field: field, association: association, order: columns, model: model,
                                   cursor_scope: cursor_scope, max_parents_per_query: max_parents_per_query,
-                                  strategy: strategy, order_name: order_name)]
+                                  strategy: strategy, order_name: order_name, filter: filter)]
         end
         nested_connection_configs[field.original_name] = configs
         add_order_argument(field, orders.keys) if orders
 
-        define_batch_method(batch_method) do |objects, context, lookahead:, order_by: nil, **|
-          Loader.call(configs.fetch(order_by), objects, context, Planner.plan(lookahead, context))
+        choose = lambda do |lookahead, context, arguments|
+          config = configs.fetch(orders && arguments[:order_by])
+          [config, Planner.plan(lookahead, context, config.filter_arguments(arguments))]
         end
-        define_method(field.method_sym) do |lookahead:, order_by: nil, **|
-          dataload(Source, configs.fetch(order_by), Planner.plan(lookahead, context), context, object)
+        define_batch_method(batch_method) do |objects, context, lookahead:, **arguments|
+          config, plan = choose.call(lookahead, context, arguments)
+          Loader.call(config, objects, context, plan)
+        end
+        define_method(field.method_sym) do |lookahead:, **arguments|
+          config, plan = choose.call(lookahead, context, arguments)
+          dataload(Source, config, plan, context, object)
         end
         field
       end
 
       def top_n(name, type, limit:, association: name, order: {}, model: nil, max_parents_per_query: 1000,
-                strategy: :auto, **)
+                strategy: :auto, filter: nil, **, &)
         batch_method = :"__nc_#{name}"
-        field = field(name, type, resolve_batch: batch_method, scope: false, **)
+        field = field(name, type, resolve_batch: batch_method, scope: false, **, &)
         config = Config.new(field: field, association: association, order: order, model: model, cursor_scope: :parent,
-                            max_parents_per_query: max_parents_per_query, strategy: strategy, limit: limit)
+                            max_parents_per_query: max_parents_per_query, strategy: strategy, limit: limit,
+                            filter: filter)
         nested_connection_configs[field.original_name] = { nil => config }
-        plan = Planner::Plan.new(first: limit)
 
-        define_batch_method(batch_method) do |objects, context, **|
+        define_batch_method(batch_method) do |objects, context, **arguments|
+          plan = Planner::Plan.new(first: limit, filter: config.filter_arguments(arguments))
           Loader.call(config, objects, context, plan).map(&:nodes)
         end
-        define_method(field.method_sym) do |**|
+        define_method(field.method_sym) do |**arguments|
+          plan = Planner::Plan.new(first: limit, filter: config.filter_arguments(arguments))
           dataload(Source, config, plan, context, object).nodes
         end
         field

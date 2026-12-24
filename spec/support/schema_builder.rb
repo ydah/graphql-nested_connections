@@ -2,14 +2,14 @@
 
 module SchemaBuilder
   def schema_with(name = :comments, type = Types::CommentConnection, max_page_size: 10,
-                  order: { created_at: :desc, id: :desc }, parent: Post, **options)
+                  order: { created_at: :desc, id: :desc }, parent: Post, **options, &block)
     options = options.merge(order: order)
     post_type = Class.new(Types::BaseObject) do
       graphql_name parent.name
       if options.key?(:limit)
-        top_n(name, type, null: false, **options)
+        top_n(name, type, null: false, **options, &block)
       else
-        nested_connection(name, type, null: false, **options)
+        nested_connection(name, type, null: false, **options, &block)
       end
     end
     query_type = Class.new(Types::BaseObject) do

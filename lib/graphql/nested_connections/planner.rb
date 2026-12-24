@@ -8,15 +8,18 @@ module GraphQL
 
       # At least one of first and last is set. With both, last cuts the page that first took. page is false when only
       # totalCount is selected.
-      Plan = Data.define(:first, :last, :after, :before, :page, :total_count) do
-        def initialize(first: nil, last: nil, after: nil, before: nil, page: true, total_count: false) = super
+      # filter holds the arguments for filter:.
+      Plan = Data.define(:first, :last, :after, :before, :page, :total_count, :filter) do
+        def initialize(first: nil, last: nil, after: nil, before: nil, page: true, total_count: false, filter: {})
+          super
+        end
 
         # Only last: rank from the end, so the database can stop after the last rows.
         def backward? = first.nil?
         def size = first || last
       end
 
-      def self.plan(lookahead, context)
+      def self.plan(lookahead, context, filter = {})
         arguments = lookahead.arguments
         first, last = arguments.values_at(:first, :last)
         size = ->(value) { page_size(lookahead.field, value, context.schema) }
@@ -27,7 +30,8 @@ module GraphQL
           after: arguments[:after].presence,
           before: arguments[:before].presence,
           page: lookahead.selections.any? { |selection| !COUNT_ONLY.include?(selection.name) },
-          total_count: lookahead.selects?(:total_count)
+          total_count: lookahead.selects?(:total_count),
+          filter: filter
         )
       end
 

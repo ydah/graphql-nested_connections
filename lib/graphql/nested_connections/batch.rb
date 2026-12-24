@@ -97,7 +97,8 @@ module GraphQL
       def base_relation
         node_type = @config.field.type.unwrap
         node_type = node_type.node_type if node_type.respond_to?(:node_type)
-        scoped = node_type.scope_items(target.relation, context)
+        filtered = @config.filter(target.relation, @plan.filter, context)
+        scoped = node_type.scope_items(filtered, context)
         unless scoped.is_a?(ActiveRecord::Relation)
           raise ConfigurationError, "#{node_type.graphql_name}.scope_items must return an ActiveRecord::Relation"
         end

@@ -9,10 +9,12 @@ module GraphQL
       DIRECTIONS = %i[asc desc].freeze
       STRATEGIES = %i[auto window lateral union].freeze
 
+      PAGE_ARGUMENTS = %i[first last after before].freeze
+
       attr_reader :field, :association, :order, :model, :cursor_scope, :max_parents_per_query, :limit
 
       def initialize(field:, association:, order:, model:, cursor_scope:, max_parents_per_query:, strategy: :auto,
-                     limit: nil, order_name: nil)
+                     limit: nil, order_name: nil, filter: nil)
         @field = field
         error!("strategy must be one of #{STRATEGIES}") unless STRATEGIES.include?(strategy)
         error!("cursor_scope must be one of #{CURSOR_SCOPES}") unless CURSOR_SCOPES.include?(cursor_scope)
@@ -24,6 +26,7 @@ module GraphQL
         @strategy = strategy
         @limit = limit
         @order_name = order_name
+        @filter = filter
         @targets = {}
       end
 
@@ -39,13 +42,42 @@ module GraphQL
       # :window, :lateral or :union.
       def strategy(target) = @strategy == :auto ? target.best_strategy : @strategy
 
+      # The arguments among those of the field's method, which also gets extras, that filter: takes.
+      def filter_arguments(given)
+        verify_filter!
+        given.slice(*filter_argument_names)
+      end
+
+      def filter(relation, arguments, context)
+        return relation unless @filter
+
+        filtered = @filter.call(relation, context, **arguments)
+        filtered.is_a?(ActiveRecord::Relation) ? filtered : error!("filter: must return an ActiveRecord::Relation")
+      end
+
       def verify!(schema)
+        verify_filter!
         target = target(model_class)
         Planner.page_size(field, nil, schema) unless limit
         warn_missing_index(target)
       end
 
       private
+
+      # Every argument that the gem did not add itself.
+      def filter_argument_names
+        @filter_argument_names ||= begin
+          own = limit ? [] : PAGE_ARGUMENTS
+          own += [:order_by] if @order_name
+          field.all_argument_definitions.map(&:keyword) - own
+        end
+      end
+
+      def verify_filter!
+        return if @filter || filter_argument_names.empty?
+
+        error!("the arguments #{filter_argument_names} need a filter:")
+      end
 
       def normalize_direction(direction)
         normalized = direction.to_s.downcase.to_sym

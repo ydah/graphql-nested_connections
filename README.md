@@ -63,6 +63,7 @@ knows the inverse association).
 | `association:` | the field name | A `has_many` on the parent model, direct, `as:`, or `through:` other associations, or a `has_and_belongs_to_many`. Its scope applies, except that `order:` replaces the scope's order; a scope with `limit` or `offset` raises `ConfigurationError` |
 | `order:` | `{}` | Columns and directions. The primary key is appended when missing, so the order is unique. Every column must be `NOT NULL` |
 | `orders:` | none | Several named orders for the client to choose from, in place of `order:`; see [Letting the client choose the order](#letting-the-client-choose-the-order) |
+| `filter:` | none | Narrows the children by arguments of your own; see [Filtering by arguments](#filtering-by-arguments) |
 | `cursor_scope:` | `:parent` | `:parent` applies an `after` cursor only to the parent it came from and returns an error for the others. `:global` applies it to every parent |
 | `strategy:` | `:auto` | How the page query cuts each parent's page; see [Strategies](#strategies) |
 | `max_parents_per_query:` | `1000` | Parents per `IN (...)` list; larger batches run one page query (and one count query) per slice |
@@ -74,7 +75,7 @@ as 0. Unlike graphql-ruby, a field with
 neither `max_page_size` nor `default_page_size` (on the field or the schema) raises `ConfigurationError` instead of
 loading every row.
 
-`top_n` takes `limit:` instead of page arguments and returns a plain list.
+`top_n` takes `filter:` too, and `limit:` instead of page arguments and returns a plain list.
 
 ### Letting the client choose the order
 
@@ -88,6 +89,22 @@ nested_connection :comments, Types::CommentConnection,
 This adds an argument to the field, `orderBy: PostCommentsOrder = NEWEST`, whose enum has a value for each order. The
 first order is the default. A cursor works only with the order it was made for and gives an `Invalid cursor` error with
 another, so renaming an order invalidates its cursors. `verify!` checks the columns and indexes of every order.
+
+### Filtering by arguments
+
+```ruby
+nested_connection :comments, Types::CommentConnection,
+  null: false,
+  order: { created_at: :desc },
+  max_page_size: 50,
+  filter: ->(comments, context, author_id: nil) { author_id ? comments.where(author_id: author_id) : comments } do
+  argument :author_id, ID, required: false
+end
+```
+
+`filter:` gets the relation of all parents' children, the query context and the field's own arguments, and returns an
+`ActiveRecord::Relation`. It applies to the page and to `totalCount`, before `scope_items`. Fields with the same
+arguments still load together. Arguments without a `filter:` raise `ConfigurationError`.
 
 ### Strategies
 
