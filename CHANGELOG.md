@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- `nested_connection` takes a connection type whose name does not end in `Connection`. The field had no `first` and `after`
 - A connection type whose `total_count` returns `object.items.size` or `object.items.count` works for nested connections too. It raised `NoMethodError`
 - Records have the attribute types of their model. `encrypts` columns came back as ciphertext, enums as numbers, and `serialize` columns as text, on PostgreSQL and with activerecord 8.1
 - Parents of several models or STI classes behind one GraphQL type each get the children of their own association. They got the children of the first parent's

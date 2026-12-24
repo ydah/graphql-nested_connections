@@ -76,6 +76,17 @@ RSpec.describe "nested connections on both runtimes" do
     end
   end
 
+  it "takes a connection type of any name" do
+    create_post(2, title: "a")
+    type = Class.new(GraphQL::Types::Relay::BaseConnection) do
+      graphql_name "CommentPage"
+      edge_type(Types::CommentType.edge_type)
+    end
+    query = "{ posts { comments(first: 1) { nodes { body } } } }"
+    results = %i[execute execute_next].map { |execute| schema_with(:comments, type).public_send(execute, query).to_h }
+    expect(results).to all(eq("data" => { "posts" => [{ "comments" => { "nodes" => [{ "body" => "a-c1" }] } }] }))
+  end
+
   it "does not load a page for a query that selects only totalCount" do
     3.times { create_post(2) }
     expect_sql_on_both(2, "{ posts { comments { totalCount } } }")

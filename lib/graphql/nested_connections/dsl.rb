@@ -14,7 +14,8 @@ module GraphQL
         raise ConfigurationError, "#{graphql_name}.#{name}: pass order: or orders:, not both" if orders && order.any?
 
         batch_method = :"__nc_#{name}"
-        field = field(name, type, resolve_batch: batch_method, extras: extras | [:lookahead], scope: false, **, &)
+        field = field(name, type, connection: true, resolve_batch: batch_method, extras: extras | [:lookahead],
+                                  scope: false, **, &)
         configs = (orders || { nil => order }).to_h do |order_name, columns|
           [order_name, Config.new(field: field, association: association, order: columns, model: model,
                                   cursor_scope: cursor_scope, max_parents_per_query: max_parents_per_query,
