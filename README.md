@@ -44,7 +44,7 @@ end
 
 class AppSchema < GraphQL::Schema
   use GraphQL::Dataloader          # the legacy runtime batches through Dataloader
-  use GraphQL::Execution::Next     # optional: Execution::Next calls the batch method directly
+  use GraphQL::Execution::Next     # optional
 end
 ```
 
@@ -58,6 +58,10 @@ fields that this gem does not load, it needs a method, which works for both:
 ```ruby
 def total_count = object.items.size
 ```
+
+With `use GraphQL::Dataloader::AsyncDataloader` instead of `GraphQL::Dataloader`, the queries of different fields, such
+as `comments` and `latest_comments`, run at the same time, each on a database connection of its own. It needs the
+`async` gem and `config.active_support.isolation_level = :fiber`.
 
 Each loaded child is linked to its parent record, as `post.comments` would, so `comment.post` runs no query (when Rails
 knows the inverse association).

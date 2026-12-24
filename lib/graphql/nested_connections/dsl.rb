@@ -11,12 +11,13 @@ module GraphQL
 
       def nested_connection(name, type, association: name, order: {}, orders: nil, model: nil, cursor_scope: :parent,
                             max_parents_per_query: 1000, strategy: :auto, filter: nil, counter_cache: false,
-                            extras: [], **, &)
+                            extras: [], connection_extension: field_class.connection_extension, **, &)
         raise ConfigurationError, "#{graphql_name}.#{name}: pass order: or orders:, not both" if orders && order.any?
 
         batch_method = :"__nc_#{name}"
-        field = field(name, type, connection: true, resolve_batch: batch_method, extras: extras | [:lookahead],
-                                  scope: false, **, &)
+        connection_extension = Class.new(connection_extension) { include Planner::PageArguments }
+        field = field(name, type, connection: true, connection_extension: connection_extension, scope: false,
+                                  resolve_batch: batch_method, extras: extras | [:lookahead], **, &)
         configs = (orders || { nil => order }).to_h do |order_name, columns|
           [order_name, Config.new(field: field, association: association, order: columns, model: model,
                                   cursor_scope: cursor_scope, max_parents_per_query: max_parents_per_query,
@@ -26,18 +27,18 @@ module GraphQL
         nested_connection_configs[field.original_name] = configs
         add_order_argument(field, orders.keys) if orders
 
-        choose = lambda do |lookahead, context, arguments|
+        choose = lambda do |lookahead, context, page_arguments:, **arguments|
           config = configs.fetch(orders && arguments[:order_by])
-          [config, Planner.plan(lookahead, context, config.filter_arguments(arguments))]
+          [config, Planner.plan(lookahead, page_arguments, context, config.filter_arguments(arguments))]
         end
         define_batch_method(batch_method) do |objects, context, lookahead:, **arguments|
-          config, plan = choose.call(lookahead, context, arguments)
-          Loader.call(config, objects, context, plan)
+          config, plan = choose.call(lookahead, context, **arguments)
+          BatchSource.load(config, objects, context, plan)
         end
         # Called for every parent. Each place in the query has the same arguments for all of them.
         define_method(field.method_sym) do |lookahead:, **arguments|
           chosen = context.namespace(:nested_connections)
-          config, plan = chosen[[field, lookahead.ast_nodes]] ||= choose.call(lookahead, context, arguments)
+          config, plan = chosen[[field, lookahead.ast_nodes]] ||= choose.call(lookahead, context, **arguments)
           dataload(Source, config, plan, context, object)
         end
         field
@@ -54,7 +55,7 @@ module GraphQL
 
         define_batch_method(batch_method) do |objects, context, **arguments|
           plan = Planner::Plan.new(first: limit, filter: config.filter_arguments(arguments))
-          Loader.call(config, objects, context, plan).map(&:nodes)
+          BatchSource.load(config, objects, context, plan).map(&:nodes)
         end
         define_method(field.method_sym) do |**arguments|
           plan = Planner::Plan.new(first: limit, filter: config.filter_arguments(arguments))

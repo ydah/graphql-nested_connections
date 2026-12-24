@@ -16,6 +16,8 @@
 
 ### Changed
 
+- With `GraphQL::Dataloader::AsyncDataloader`, `Execution::Next` runs the queries of different fields at the same time, as the legacy runtime did
+- `Execution::Next` loads a field that is in several places of the query at once, and coerces its arguments once instead of twice
 - SQLite runs one `LIMIT` per parent (`strategy: :union`) when an index starts with the foreign key. It read all children of the loaded parents, and took 379 ms instead of 1.2 ms for 5 parents with 100,000 children each
 - Selecting only `totalCount` no longer loads a page, and `totalCount` is not queried for parents whose children all fit on the page
 - Loaded children are linked to their parent record through the inverse association

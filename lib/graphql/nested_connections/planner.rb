@@ -19,8 +19,16 @@ module GraphQL
         def size = first || last
       end
 
-      def self.plan(lookahead, context, filter = {})
-        arguments = lookahead.arguments
+      # Keeps the arguments that a connection extension takes away from the field's method. lookahead.arguments has them
+      # too, but coerces all arguments again, for which it runs the dataloader within the dataloader.
+      module PageArguments
+        def resolve(arguments:, **)
+          page = arguments.slice(*Config::PAGE_ARGUMENTS)
+          super { |objects, others, memo| yield(objects, others.merge(page_arguments: page), memo) }
+        end
+      end
+
+      def self.plan(lookahead, arguments, context, filter = {})
         first, last = arguments.values_at(:first, :last)
         size = ->(value) { page_size(lookahead.field, value, context.schema) }
 

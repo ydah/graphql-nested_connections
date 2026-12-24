@@ -43,15 +43,15 @@ RSpec.describe GraphQL::NestedConnections::Planner do
       captured = nil
       schema = schema_with
       post_type = schema.query.fields["posts"].type.unwrap
-      post_type.define_singleton_method(:__nc_comments) do |objects, context, lookahead:, **|
-        captured = GraphQL::NestedConnections::Planner.plan(lookahead, context)
+      post_type.define_singleton_method(:__nc_comments) do |objects, context, lookahead:, page_arguments:|
+        captured = GraphQL::NestedConnections::Planner.plan(lookahead, page_arguments, context)
         objects.map { nil }
       end
       result = schema.execute_next(query).to_h
       [captured, result]
     end
 
-    it "reads first and after through the lookahead and notes whether totalCount is selected" do
+    it "reads first and after and notes whether totalCount is selected" do
       captured, = plan('{ posts { comments(first: 2, after: "abc") { totalCount } } }')
       expect(captured).to eq(described_class::Plan.new(first: 2, after: "abc", page: false, total_count: true))
       captured, = plan("{ posts { comments { __typename totalCount ...F } } } " \

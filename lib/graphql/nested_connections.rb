@@ -13,6 +13,7 @@ module GraphQL
     EVENT = "load.graphql_nested_connections"
 
     autoload :Batch, "graphql/nested_connections/batch"
+    autoload :BatchSource, "graphql/nested_connections/source"
     autoload :Config, "graphql/nested_connections/config"
     autoload :CursorCodec, "graphql/nested_connections/cursor_codec"
     autoload :DSL, "graphql/nested_connections/dsl"

@@ -119,6 +119,7 @@ flowchart LR
 | `PreloadedConnection` | `GraphQL::Pagination::Connection` のサブクラス[7]。取得済みのページと件数の読み込み処理を持つ |
 | `CursorCodec` | カーソルの符号化と復号 |
 | `Source` | 従来の実行エンジン向けの `GraphQL::Dataloader::Source` |
+| `BatchSource` | Execution::Next 向けの `GraphQL::Dataloader::Source`。親の配列をキーにする |
 
 ### 6.2 DSL
 
@@ -152,8 +153,8 @@ end
 `nested_connection` は、次の 3 つを生成する。
 
 1. `field :comments, Types::CommentConnection, null: false, resolve_batch: :__nc_comments, extras: [:lookahead], scope: false, max_page_size: 50`
-2. Execution::Next から呼ばれるクラスメソッド `self.__nc_comments(objects, context, lookahead:)`
-3. 従来の実行エンジンから呼ばれるインスタンスメソッド `comments(lookahead:)`
+2. Execution::Next から呼ばれるクラスメソッド `self.__nc_comments(objects, context, lookahead:, page_arguments:)`
+3. 従来の実行エンジンから呼ばれるインスタンスメソッド `comments(lookahead:, page_arguments:)`
 
 `order` の最後に主キーがなければ、主キーを自動で足して並びを一意にする。totalCount を返すには、connection 型に `field :total_count` を定義する。`PreloadedConnection#total_count` がこれに応える。
 
@@ -167,16 +168,19 @@ graphql 2.6.16 のソース[9]を読むと、Execution::Next の流れは次の�
 
 `resolve_batch:` を指定したフィールドでは、実行エンジンが `型クラス.public_send(メソッド名, objects, context, **args)` を呼び、戻り値を親と同じ並びの配列として扱う（execution/field_resolve_step.rb）。connection のフィールドでは、その前に ConnectionExtension の `resolve` が動く。ConnectionExtension は、first / last / before / after を引数から取り除いてから resolver に渡す。元の引数は memo として保持する（schema/field/connection_extension.rb）。このため、バッチメソッドの引数にページ引数は来ない。
 
-そこで、フィールド側で `extras: [:lookahead]` を宣言する。Execution::Next は `extras` の `:lookahead` に対応しており、Lookahead の `arguments` はページ引数を含むフィールドの全引数を返す。`lookahead.field` からは、フィールドの max_page_size と default_page_size も読める。スパイクでは、この方法で `{first: 2}` を受け取れた。
+そこで、フィールド側で `extras: [:lookahead]` を宣言する。Execution::Next は `extras` の `:lookahead` に対応しており、`lookahead.field` からは、フィールドの max_page_size と default_page_size も読める。
+
+Lookahead の `arguments` もページ引数を含むが、使わない。全引数を最初から変換し直すので、引数の `prepare` が 2 回呼ばれ、変換のために Dataloader の中で Dataloader がもう一度動く。AsyncDataloader では、そこで別のフィールドの読み込みを待ってしまい、並ぶはずの SQL が 2 回に分かれた。代わりに、フィールドの connection extension を継承したクラス（`Planner::PageArguments`）が、取り除かれる前のページ引数を `page_arguments:` として渡す。
+
+バッチメソッドは、親の配列を 1 つのキーとして `BatchSource` に渡す。クエリの 2 か所に同じフィールドがあれば 1 本の SQL にまとまり、AsyncDataloader では別々のフィールドの SQL が同時に走る。100 ms かかるフィールドが 4 つあるとき、全体は 415 ms から約 110〜140 ms になった（PostgreSQL、接続 20 本）。`use GraphQL::Dataloader` のないスキーマでは Loader を直接呼ぶ。
 
 resolver が返した値は、ConnectionExtension の後処理で `populate_connection` に渡る（pagination/connections.rb）。値が `GraphQL::Pagination::Connection` のインスタンスなら、`context`、`parent`、`first_value`、`after_value` などの空いている属性だけを埋め、そのまま使う。PreloadedConnection は、この属性を使わずに取得済みのページを返す。
 
 ```ruby
 # DSL が生成するクラスメソッド（概略）
-def self.__nc_comments(posts, context, lookahead:)
-  GraphQL::NestedConnections::Loader.call(
-    config: __nc_config(:comments), parents: posts, context: context, lookahead: lookahead
-  ) # => [PreloadedConnection, PreloadedConnection, ...]（posts と同じ順）
+def self.__nc_comments(posts, context, lookahead:, page_arguments:)
+  plan = GraphQL::NestedConnections::Planner.plan(lookahead, page_arguments, context)
+  GraphQL::NestedConnections::BatchSource.load(config, posts, context, plan) # => [PreloadedConnection, PreloadedConnection, ...]（posts と同じ順）
 end
 ```
 
@@ -186,9 +190,9 @@ end
 
 ```ruby
 # DSL が生成するインスタンスメソッド（概略）
-def comments(lookahead:)
-  plan = GraphQL::NestedConnections::Planner.page_args(__nc_config(:comments), lookahead, context)
-  dataload(GraphQL::NestedConnections::Source, __nc_config(:comments), plan, object)
+def comments(lookahead:, page_arguments:)
+  plan = GraphQL::NestedConnections::Planner.plan(lookahead, page_arguments, context)
+  dataload(GraphQL::NestedConnections::Source, config, plan, context, object)
 end
 ```
 
