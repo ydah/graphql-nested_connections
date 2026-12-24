@@ -20,7 +20,14 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
     a_tags: { id: :desc },
     comment_notes: { rank: :asc },
     top_comment_notes: { rank: :desc },
-    linked_posts: { id: :desc }
+    linked_posts: { id: :desc },
+    labels: { name: :desc },
+    # Through more than one association.
+    tag_notes: { rank: :asc },
+    low_tag_notes: { rank: :desc },
+    tag_posts: { id: :asc },
+    tag_comments: { created_at: :asc },
+    label_notes: { id: :desc }
   }
 
   def sample(random, count, from) = Array.new(from.empty? ? 0 : random.rand(0..count)) { from.sample(random: random) }
@@ -41,6 +48,9 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
     insert(Tagging, sample(random, 150, posts).map do |id|
       { post_id: id, tag_id: tags.sample(random: random), hidden: random.rand < 0.3 }
     end)
+    Labeling.delete_all
+    labels = sample(random, 40, posts).map { |id| { post_id: id, tag_id: tags.sample(random: random) } }
+    Labeling.insert_all(labels) if labels.any?
     owners = { "Post" => posts, "Comment" => comments, "Tag" => tags }
     insert(Note, sample(random, 200, owners.keys).flat_map do |type|
       sample(random, 1, owners[type]).map { |id| { owner_type: type, owner_id: id, rank: random.rand(0..5) } }
@@ -48,6 +58,9 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
     insert(Link, sample(random, 100, posts).map do |id|
       { post_id: id, subject_type: %w[Post Tag].sample(random: random), subject_id: posts.sample(random: random) }
     end)
+    # Autovacuum may have found the tables empty after an earlier example, and PostgreSQL plans for that until told.
+    tables = [Post, Comment, Tag, Tagging, Labeling, Note, Link].map(&:table_name).join(", ")
+    Post.connection.execute("ANALYZE #{tables}") if STRATEGIES.include?(:lateral)
   end
 
   # graphql-ruby pages by offset, so the cursors are the 1-based positions of the rows.

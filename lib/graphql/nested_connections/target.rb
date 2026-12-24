@@ -3,7 +3,7 @@
 module GraphQL
   module NestedConnections
     # How one parent model reaches the children of one field. `holder` is the reflection whose table holds the parent's
-    # key: the association itself, or the association it goes through.
+    # key: the association itself, or the first of those it goes through.
     class Target
       OWNER = "__nc_owner"
       LINK = "__nc_link"
@@ -16,7 +16,8 @@ module GraphQL
         @reflection = reflection
         @through = reflection.through_reflection
         @source = reflection.source_reflection if @through
-        @holder = @through || reflection
+        @holder = reflection
+        @holder = @holder.through_reflection while @holder.through_reflection?
         @klass = reflection.klass
         @order = order
         @parent_columns = Array(@holder.join_foreign_key).map(&:to_s)
@@ -52,9 +53,12 @@ module GraphQL
       # The children with the association's conditions, before they are limited to some parents.
       def relation
         relation = scoped
-        return relation unless joint_scope?
+        if nested? && relation.having_clause.any?
+          raise ConfigurationError, "#{@reflection.name} has a scope with having, which a join leaves out"
+        end
+        return relation unless nested? || joint_scope?
 
-        # #pairs applies the conditions, which need both tables.
+        # #pairs applies the conditions, which need the other tables.
         relation = relation.unscope(:where, :joins, :left_outer_joins, :group, :having)
         relation.references_values = []
         relation
@@ -64,7 +68,7 @@ module GraphQL
         return where_key(relation, @owner_columns, keys) unless through?
 
         pairs = pairs(keys).arel.as(PAIRS)
-        links = (joint_scope? ? Array(klass.primary_key) : Array(@source.join_primary_key(klass))).each_with_index
+        links = link_columns.each_with_index
         on = links.map { |name, i| klass.arel_table[name].eq(pairs["#{LINK}#{i}"]) }.reduce(:and)
         relation.joins(klass.arel_table.join(pairs).on(on).join_sources)
       end
@@ -129,7 +133,8 @@ module GraphQL
       # [type of the column that holds the parent's key, type of the key in the parent's own table], for every column.
       def key_types
         @key_types ||= @owner_columns.zip(@parent_columns).map do |owner, parent|
-          [@holder.klass.type_for_attribute(owner), @parent_class.type_for_attribute(parent)]
+          type = @parent_class.type_for_attribute(parent)
+          [nested? ? type : @holder.klass.type_for_attribute(owner), type]
         end
       end
 
@@ -143,12 +148,17 @@ module GraphQL
 
       # The association's children with its scope and its source's.
       def scoped
-        relation = apply_scope(@reflection, @through ? apply_scope(@source, klass.all) : klass.all)
-        as = @source || @reflection
+        sources = [@reflection]
+        sources << sources.last.source_reflection while sources.last.through_reflection?
+        relation = sources.reverse.reduce(klass.all) { |scoped, source| apply_scope(source, scoped) }
+        as = sources.last
         return relation unless as.type
 
         relation.where(as.type => (@through ? @through.klass : @parent_class).polymorphic_name)
       end
+
+      # Whether the children are more than one association away.
+      def nested? = through? && (!@through.equal?(@holder) || @source.through_reflection?)
 
       # Whether a scope has a condition on the other table of a through association. Active Record notes the tables that
       # a Hash condition or #references names.
@@ -156,9 +166,12 @@ module GraphQL
         return @joint_scope if defined?(@joint_scope)
 
         names = ->(relation, model) { relation.references_values.map(&:to_s).include?(model.table_name) }
-        @joint_scope = through? && @through.klass.table_name != klass.table_name &&
+        @joint_scope = through? && !nested? && @through.klass.table_name != klass.table_name &&
                        (names.call(scoped, @through.klass) || names.call(through_relation, klass))
       end
+
+      # The children's columns that #pairs links to.
+      def link_columns = Array(nested? || joint_scope? ? klass.primary_key : @source.join_primary_key(klass))
 
       # The rows of the through table, for all parents.
       def through_relation = apply_scope(@through, @through.klass.all).unscope(:order, :select, :limit, :offset)
@@ -166,6 +179,8 @@ module GraphQL
       # DISTINCT, because two rows of the through table may link the same parent and child, and a page (and its
       # cursors) must hold a child once.
       def pairs(keys)
+        return nested_pairs(keys) if nested?
+
         table = @through.klass.arel_table
         relation = where_key(through_relation, @owner_columns, keys)
         relation = relation.where(@through.type => @parent_class.polymorphic_name) if @through.type
@@ -186,6 +201,23 @@ module GraphQL
         plain = [scoped, through].map { |relation| relation.unscope(:order, :select, :includes, :eager_load, :preload) }
         plain.first.joins(klass.arel_table.join(table).on(on).join_sources).merge(plain.last)
              .select(*owners, *links).distinct
+      end
+
+      # Active Record joins what lies between, with every scope on the way.
+      def nested_pairs(keys)
+        relation = where_key(@parent_class.unscoped, @parent_columns, keys).joins(@reflection.name)
+        owners = @parent_columns.zip(owner_aliases).map { |name, as| @parent_class.arel_table[name].as(as) }
+        child = child_table(relation)
+        links = Array(klass.primary_key).each_with_index.map { |name, i| child[name].as("#{LINK}#{i}") }
+        relation.select(*owners, *links).distinct
+      end
+
+      # Active Record joins the children last, under an alias when their table is in the query already.
+      def child_table(relation)
+        tables = relation.arel.join_sources.map(&:left)
+        tables.reverse.find do |table|
+          (table.is_a?(Arel::Nodes::TableAlias) ? table.relation : table).try(:name) == klass.table_name
+        end
       end
 
       def apply_scope(reflection, relation) = reflection.scope ? reflection.scope_for(relation) : relation

@@ -22,6 +22,10 @@ ActiveRecord::Schema.define do
     t.bigint :tag_id, null: false
     t.boolean :hidden, null: false, default: false
   end
+  create_table :posts_tags, id: false, force: true do |t|
+    t.bigint :post_id, null: false
+    t.bigint :tag_id, null: false
+  end
   create_table :notes, force: true do |t|
     t.references :owner, polymorphic: true, null: false
     t.integer :rank, null: false
@@ -101,6 +105,11 @@ class Post < ActiveRecord::Base
   has_many :top_comment_notes, -> { where(comments: { spam: false }).where(rank: 1..4) }, through: :comments,
                                                                                           source: :notes
   has_many :tag_notes, through: :tags, source: :notes
+  has_many :low_tag_notes, -> { where(rank: ..3) }, through: :visible_a_tags, source: :notes
+  has_many :tag_posts, through: :tags, source: :posts
+  has_many :tag_comments, through: :tags, source: :clean_comments
+  has_and_belongs_to_many :labels, class_name: "Tag", join_table: :posts_tags, association_foreign_key: :tag_id
+  has_many :label_notes, through: :labels, source: :notes
   has_many :links
   has_many :linked_posts, through: :links, source: :subject, source_type: "Post"
   has_many :titled_comments, ->(post) { where(body: post.title) }, class_name: "Comment"
@@ -114,11 +123,19 @@ end
 
 class Tag < ActiveRecord::Base
   has_many :notes, as: :owner
+  has_many :taggings
+  has_many :posts, through: :taggings
+  has_many :clean_comments, through: :posts
 end
 
 class Tagging < ActiveRecord::Base
   belongs_to :post
   belongs_to :tag
+end
+
+# The join table of Post.labels.
+class Labeling < ActiveRecord::Base
+  self.table_name = "posts_tags"
 end
 
 class Note < ActiveRecord::Base

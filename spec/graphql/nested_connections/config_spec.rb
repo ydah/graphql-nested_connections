@@ -19,9 +19,18 @@ RSpec.describe GraphQL::NestedConnections::Config do
     expect { verify(association: :pinned_comment) }.to raise_error(error, /must be has_many, got has_one/)
   end
 
-  it "rejects a has_many that goes through a has_many :through" do
-    expect { verify(association: :tag_notes, order: { rank: :asc }) }
-      .to raise_error(error, /tag_notes goes through more than one association/)
+  it "rejects having in the scope of an association that goes through several" do
+    Post.has_many :shared_notes, -> { group(:id).having("COUNT(*) > 1") }, through: :tags, source: :notes
+    schema = schema_with(:notes, Types::RecordConnection, association: :shared_notes, order: { rank: :asc })
+    Post.create!(title: "post")
+    expect { schema.execute_next("{ posts { notes { nodes { id } } } }") }.to raise_error(error, /scope with having/)
+  end
+
+  it "rejects disable_joins on the way" do
+    Post.has_many :apart_tags, through: :taggings, source: :tag, disable_joins: true
+    Post.has_many :apart_notes, through: :apart_tags, source: :notes
+    expect { verify(association: :apart_notes, order: { rank: :asc }) }
+      .to raise_error(error, /apart_tags has disable_joins/)
   end
 
   it "reports what Rails finds wrong with the association" do

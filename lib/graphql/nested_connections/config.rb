@@ -62,6 +62,8 @@ module GraphQL
 
       def build_target(parent_class)
         reflection = parent_class.reflect_on_association(association)
+        # Active Record loads a has_and_belongs_to_many through a has_many that it defines along with it.
+        reflection = parent_class._reflect_on_association(association) if habtm?(reflection)
         error!("#{parent_class.name} has no association #{association.inspect}") unless reflection
         verify_reflection!(reflection)
         target = Target.new(parent_class, reflection, full_order(reflection.klass))
@@ -77,16 +79,19 @@ module GraphQL
         rescue ActiveRecord::ActiveRecordError => e
           error!(e.message)
         end
-        through = reflection.through_reflection
-        error!("#{association} goes through more than one association") if nested_through?(reflection)
-        error!("#{association} has disable_joins, but it needs a join") if reflection.options[:disable_joins]
-        steps = [reflection, through, (reflection.source_reflection if through)].compact
-        steps.each { |step| verify_scope!(step) }
+        steps(reflection).each do |step|
+          error!("#{step.name} has disable_joins, but it needs a join") if step.options[:disable_joins]
+          verify_scope!(step)
+        end
       end
 
-      def nested_through?(reflection)
-        reflection.through_reflection? &&
-          (reflection.through_reflection.through_reflection? || reflection.source_reflection.through_reflection?)
+      def habtm?(reflection) = reflection&.macro == :has_and_belongs_to_many
+
+      # The association and all those it goes through.
+      def steps(reflection)
+        return [reflection] unless reflection.through_reflection?
+
+        [reflection, *steps(reflection.through_reflection), *steps(reflection.source_reflection)]
       end
 
       def verify_scope!(step)

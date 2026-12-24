@@ -60,7 +60,7 @@ knows the inverse association).
 
 | Option | Default | Meaning |
 |---|---|---|
-| `association:` | the field name | A `has_many` on the parent model, direct, `as:`, or `through:` one other association. Its scope applies, except that `order:` replaces the scope's order; a scope with `limit` or `offset` raises `ConfigurationError` |
+| `association:` | the field name | A `has_many` on the parent model, direct, `as:`, or `through:` other associations, or a `has_and_belongs_to_many`. Its scope applies, except that `order:` replaces the scope's order; a scope with `limit` or `offset` raises `ConfigurationError` |
 | `order:` | `{}` | Columns and directions. The primary key is appended when missing, so the order is unique. Every column must be `NOT NULL` |
 | `cursor_scope:` | `:parent` | `:parent` applies an `after` cursor only to the parent it came from and returns an error for the others. `:global` applies it to every parent |
 | `strategy:` | `:auto` | How the page query cuts each parent's page; see [Strategies](#strategies) |
@@ -149,11 +149,11 @@ MariaDB is not supported.
 
 ## Limitations
 
-- `has_many :through` works through one association. Going through another `:through` association, and
-  `disable_joins: true`, raise `ConfigurationError`.
+- An association with `disable_joins: true`, or that goes through one, raises `ConfigurationError`. So does `having` in
+  the scope of an association that goes through more than one other.
 - A child linked to the same parent by several rows of the through table appears once in the page and in `totalCount`,
   as if the association were `distinct`.
-- For `through:`, a scope with a condition on the other of the two tables has to name it in a Hash, as in
+- For `through:` one association, a scope with a condition on the other of the two tables has to name it in a Hash, as in
   `where(taggings: { hidden: false })`, or with `references(:taggings)` if the condition is a string.
 - The columns of `order:` cannot be binary or single-precision floats, which raise `ConfigurationError`. On SQLite,
   paging does not work past an infinite number.
