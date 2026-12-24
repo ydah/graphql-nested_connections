@@ -62,6 +62,7 @@ knows the inverse association).
 |---|---|---|
 | `association:` | the field name | A `has_many` on the parent model, direct, `as:`, or `through:` other associations, or a `has_and_belongs_to_many`. Its scope applies, except that `order:` replaces the scope's order; a scope with `limit` or `offset` raises `ConfigurationError` |
 | `order:` | `{}` | Columns and directions. The primary key is appended when missing, so the order is unique. Every column must be `NOT NULL` |
+| `orders:` | none | Several named orders for the client to choose from, in place of `order:`; see [Letting the client choose the order](#letting-the-client-choose-the-order) |
 | `cursor_scope:` | `:parent` | `:parent` applies an `after` cursor only to the parent it came from and returns an error for the others. `:global` applies it to every parent |
 | `strategy:` | `:auto` | How the page query cuts each parent's page; see [Strategies](#strategies) |
 | `max_parents_per_query:` | `1000` | Parents per `IN (...)` list; larger batches run one page query (and one count query) per slice |
@@ -74,6 +75,19 @@ neither `max_page_size` nor `default_page_size` (on the field or the schema) rai
 loading every row.
 
 `top_n` takes `limit:` instead of page arguments and returns a plain list.
+
+### Letting the client choose the order
+
+```ruby
+nested_connection :comments, Types::CommentConnection,
+  null: false,
+  orders: { newest: { created_at: :desc }, top: { score: :desc, created_at: :desc } },
+  max_page_size: 50
+```
+
+This adds an argument to the field, `orderBy: PostCommentsOrder = NEWEST`, whose enum has a value for each order. The
+first order is the default. A cursor works only with the order it was made for and gives an `Invalid cursor` error with
+another, so renaming an order invalidates its cursors. `verify!` checks the columns and indexes of every order.
 
 ### Strategies
 

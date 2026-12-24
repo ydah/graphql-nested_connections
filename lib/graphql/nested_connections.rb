@@ -27,9 +27,11 @@ module GraphQL
     # or in a test instead of on the first request.
     def self.verify!(schema)
       fields = schema.types.each_value.flat_map { |type| type.kind.fields? ? type.fields.values : [] }
-      configs = fields.filter_map do |field|
+      configs = fields.flat_map do |field|
         owner = field.owner
-        owner.respond_to?(:nested_connection_configs) && owner.nested_connection_configs[field.original_name]
+        next [] unless owner.respond_to?(:nested_connection_configs)
+
+        owner.nested_connection_configs.fetch(field.original_name, {}).values
       end
       configs.uniq.each { |config| config.verify!(schema) }
       nil

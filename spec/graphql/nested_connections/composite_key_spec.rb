@@ -99,7 +99,7 @@ RSpec.describe "composite keys" do
 
   it "gives a parent whose key is partly nil an empty connection" do
     config = schema_with(:comments, Types::RecordConnection, association: :sales, parent: Shop, order: {})
-             .query.fields["posts"].type.unwrap.nested_connection_configs[:comments]
+             .query.fields["posts"].type.unwrap.nested_connection_configs[:comments][nil]
     plan = GraphQL::NestedConnections::Planner::Plan.new(first: 2, total_count: true)
     context = GraphQL::Query.new(AppSchema, "{ __typename }").context
     connection = GraphQL::NestedConnections::Loader.call(config, [Shop.new(region: "eu")], context, plan).first

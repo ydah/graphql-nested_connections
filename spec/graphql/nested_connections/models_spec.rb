@@ -12,7 +12,7 @@ RSpec.describe "models" do
   def config(association, strategy, parent: Animal, **)
     schema = schema_with(:records, Types::RecordConnection, association: association, strategy: strategy,
                                                             parent: parent, **)
-    schema.query.fields["posts"].type.unwrap.nested_connection_configs[:records]
+    schema.query.fields["posts"].type.unwrap.nested_connection_configs[:records][nil]
   end
 
   def load(association, parents, strategy, **)
@@ -104,7 +104,8 @@ RSpec.describe "models" do
 
   it "keeps the fraction of a time in a cursor" do
     toy = Toy.create!(animal_id: Dog.create!.id, opens_at: "10:00:00.25").reload
-    target = instance_double(GraphQL::NestedConnections::Target, klass: Toy, order: [%w[opens_at asc]])
+    target = instance_double(GraphQL::NestedConnections::Target, klass: Toy, order: [%w[opens_at asc]],
+                                                                 order_name: nil)
     codec = GraphQL::NestedConnections::CursorCodec
     expect(codec.decode(context, codec.encode(context, target, 1, toy), target).values).to eq([toy.opens_at])
   end

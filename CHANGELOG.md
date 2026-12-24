@@ -3,6 +3,7 @@
 ### Added
 
 - `last` and `before`
+- `orders:` adds an `orderBy` argument with which the client chooses one of several named orders
 - `has_and_belongs_to_many`, and `has_many :through` associations that go through others
 - Scopes of a `has_many :through` with conditions on the through table, such as `where(taggings: { hidden: false })`
 - `has_many :through` (including `source_type:`) and polymorphic `has_many ... as:` associations

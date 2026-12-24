@@ -2,7 +2,8 @@
 
 module GraphQL
   module NestedConnections
-    # A cursor is ["nc1", parent key, order values..., primary key], encoded with the schema's cursor_encoder.
+    # A cursor is ["nc1", parent key, order values..., primary key], encoded with the schema's cursor_encoder. A field
+    # with orders: has "nc1:name of the order" in front, because the values mean nothing in another order.
     module CursorCodec
       VERSION = "nc1"
       INFINITY = "infinity" # JSON has no infinite numbers, but PostgreSQL has, also as times
@@ -16,8 +17,11 @@ module GraphQL
 
           value.acts_like?(:time) ? time(value) : value # the value of a time column is not a Time
         end
-        context.schema.cursor_encoder.encode(JSON.dump([VERSION, portable(parent_key), *values]), nonce: true)
+        context.schema.cursor_encoder.encode(JSON.dump([version(target), portable(parent_key), *values]), nonce: true)
       end
+
+      def self.version(target) = [VERSION, target.order_name].compact.join(":")
+      private_class_method :version
 
       # A parent's key the way a decoded cursor holds it.
       def self.portable(key)
@@ -36,7 +40,7 @@ module GraphQL
 
       def self.decode(context, cursor, target)
         version, parent_key, *values = JSON.parse(context.schema.cursor_encoder.decode(cursor, nonce: true))
-        raise invalid unless version == VERSION && values.size == target.order.size
+        raise invalid unless version == version(target) && values.size == target.order.size
 
         # PostgreSQL takes no string with a NUL character.
         raise invalid if values.any? { |value| value.is_a?(String) && value.include?("\0") }

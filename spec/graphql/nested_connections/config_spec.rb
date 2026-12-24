@@ -71,7 +71,8 @@ RSpec.describe GraphQL::NestedConnections::Config do
   end
 
   it "picks :window when no index leads to a parent's children" do
-    config = schema_with(association: :unindexed).query.fields["posts"].type.unwrap.nested_connection_configs[:comments]
+    post_type = schema_with(association: :unindexed).query.fields["posts"].type.unwrap
+    config = post_type.nested_connection_configs[:comments][nil]
     Post.has_many :unindexed, class_name: "Comment", foreign_key: :reviewed_post_id
     expect(config.strategy(config.target(Post))).to eq(:window)
   end
@@ -102,7 +103,7 @@ RSpec.describe GraphQL::NestedConnections::Config do
   end
 
   it "appends the primary key to the order, in the direction of the last column" do
-    config = Types::PostType.nested_connection_configs[:clean_comments]
+    config = Types::PostType.nested_connection_configs[:clean_comments][nil]
     expect(config.target(Post).order).to eq([%w[created_at desc], %w[id desc]].map { |c, d| [c, d.to_sym] })
   end
 
@@ -131,7 +132,7 @@ RSpec.describe GraphQL::NestedConnections::Config do
     end
 
     it "rejects parents that are not ActiveRecord records" do
-      config = Types::PostType.nested_connection_configs[:comments]
+      config = Types::PostType.nested_connection_configs[:comments][nil]
       plan = GraphQL::NestedConnections::Planner::Plan.new(first: 1)
       expect { GraphQL::NestedConnections::Loader.call(config, [Struct.new(:id).new(1)], nil, plan) }
         .to raise_error(error, /parents must be ActiveRecord records/)

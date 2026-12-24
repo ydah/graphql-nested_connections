@@ -2,7 +2,7 @@
 
 RSpec.describe GraphQL::NestedConnections::CursorCodec do
   let(:codec) { described_class }
-  let(:target) { Types::PostType.nested_connection_configs[:comments].target(Post) }
+  let(:target) { Types::PostType.nested_connection_configs[:comments][nil].target(Post) }
   let(:context) { GraphQL::Query.new(AppSchema, "{ __typename }").context }
   let(:post) { Post.create!(title: "a") }
   let(:comment) { Comment.create!(post: post, body: "x", created_at: Time.utc(2026, 1, 1, 0, 2, 0, 123_456r)) }

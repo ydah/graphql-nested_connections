@@ -9,9 +9,9 @@ module GraphQL
       LINK = "__nc_link"
       PAIRS = "__nc_pairs"
 
-      attr_reader :klass, :order
+      attr_reader :klass, :order, :order_name
 
-      def initialize(parent_class, reflection, order)
+      def initialize(parent_class, reflection, order, order_name = nil)
         @parent_class = parent_class
         @reflection = reflection
         @through = reflection.through_reflection
@@ -20,6 +20,7 @@ module GraphQL
         @holder = @holder.through_reflection while @holder.through_reflection?
         @klass = reflection.klass
         @order = order
+        @order_name = order_name
         @parent_columns = Array(@holder.join_foreign_key).map(&:to_s)
         @owner_columns = Array(@holder.join_primary_key).map(&:to_s)
       end

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 RSpec.describe GraphQL::NestedConnections::Loader do
-  let(:config) { Types::PostType.nested_connection_configs[:comments] }
+  let(:config) { Types::PostType.nested_connection_configs[:comments][nil] }
   let(:context) { GraphQL::Query.new(AppSchema, "{ __typename }").context }
   let!(:posts) { [3, 0, 1].map { |n| create_post(n, title: "p#{n}") } }
 

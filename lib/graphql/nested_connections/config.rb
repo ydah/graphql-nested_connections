@@ -12,7 +12,7 @@ module GraphQL
       attr_reader :field, :association, :order, :model, :cursor_scope, :max_parents_per_query, :limit
 
       def initialize(field:, association:, order:, model:, cursor_scope:, max_parents_per_query:, strategy: :auto,
-                     limit: nil)
+                     limit: nil, order_name: nil)
         @field = field
         error!("strategy must be one of #{STRATEGIES}") unless STRATEGIES.include?(strategy)
         error!("cursor_scope must be one of #{CURSOR_SCOPES}") unless CURSOR_SCOPES.include?(cursor_scope)
@@ -23,6 +23,7 @@ module GraphQL
         @max_parents_per_query = max_parents_per_query
         @strategy = strategy
         @limit = limit
+        @order_name = order_name
         @targets = {}
       end
 
@@ -66,7 +67,7 @@ module GraphQL
         reflection = parent_class._reflect_on_association(association) if habtm?(reflection)
         error!("#{parent_class.name} has no association #{association.inspect}") unless reflection
         verify_reflection!(reflection)
-        target = Target.new(parent_class, reflection, full_order(reflection.klass))
+        target = Target.new(parent_class, reflection, full_order(reflection.klass), @order_name)
         obstacle = target.obstacle(@strategy)
         error!("strategy: #{@strategy.inspect} #{obstacle}") if obstacle
         target

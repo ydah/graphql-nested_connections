@@ -9,7 +9,7 @@ RSpec.describe GraphQL::NestedConnections::Query do
   end
 
   def load(strategy, **)
-    config = schema_with(strategy: strategy).query.fields["posts"].type.unwrap.nested_connection_configs[:comments]
+    config = schema_with(strategy: strategy).query.fields["posts"].type.unwrap.nested_connection_configs[:comments][nil]
     plan = GraphQL::NestedConnections::Planner::Plan.new(first: 2, **)
     GraphQL::NestedConnections::Loader.call(config, parents, context, plan)
   end

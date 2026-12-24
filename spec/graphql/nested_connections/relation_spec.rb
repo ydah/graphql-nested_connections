@@ -39,7 +39,7 @@ RSpec.describe "relations with their own clauses" do
     context = GraphQL::Query.new(AppSchema, "{ __typename }").context
     %i[frozen_comments distinct_frozen_comments].each do |association|
       post_type = schema_with(association: association).query.fields["posts"].type.unwrap
-      config = post_type.nested_connection_configs[:comments]
+      config = post_type.nested_connection_configs[:comments][nil]
       plan = GraphQL::NestedConnections::Planner::Plan.new(first: 1)
       comment = GraphQL::NestedConnections::Loader.call(config, [Post.first], context, plan).first.nodes.first
       expect([comment.readonly?, comment.strict_loading?]).to eq([true, true])
@@ -86,7 +86,7 @@ RSpec.describe "relations with their own clauses" do
 
   it "preloads what the scope includes" do
     config = schema_with(association: :preloaded_comments).query.fields["posts"].type.unwrap
-                                                          .nested_connection_configs[:comments]
+                                                          .nested_connection_configs[:comments][nil]
     plan = GraphQL::NestedConnections::Planner::Plan.new(first: 2)
     context = GraphQL::Query.new(AppSchema, "{ __typename }").context
     connections = GraphQL::NestedConnections::Loader.call(config, Post.order(:id).to_a, context, plan)
@@ -103,7 +103,7 @@ RSpec.describe "relations with their own clauses" do
 
   it "goes through a belongs_to, with nothing for a parent whose key is nil" do
     schema = schema_with(association: :siblings, parent: Comment)
-    config = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments]
+    config = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments][nil]
     plan = GraphQL::NestedConnections::Planner::Plan.new(first: 2, total_count: true)
     context = GraphQL::Query.new(schema, "{ __typename }").context
     parents = [Comment.find_by!(body: "b-c0"), Comment.new, Comment.find_by!(body: "b-c1")]

@@ -4,24 +4,30 @@ module GraphQL
   module NestedConnections
     # Extend a GraphQL object type with this to get nested_connection and top_n.
     module DSL
+      # { field name => { name of the order => Config } }, where the name is nil for a field without orders:.
       def nested_connection_configs
         @nested_connection_configs ||= {}
       end
 
-      def nested_connection(name, type, association: name, order: {}, model: nil, cursor_scope: :parent,
+      def nested_connection(name, type, association: name, order: {}, orders: nil, model: nil, cursor_scope: :parent,
                             max_parents_per_query: 1000, strategy: :auto, extras: [], **)
+        raise ConfigurationError, "#{graphql_name}.#{name}: pass order: or orders:, not both" if orders && order.any?
+
         batch_method = :"__nc_#{name}"
         field = field(name, type, resolve_batch: batch_method, extras: extras | [:lookahead], scope: false, **)
-        config = Config.new(field: field, association: association, order: order, model: model,
-                            cursor_scope: cursor_scope, max_parents_per_query: max_parents_per_query,
-                            strategy: strategy)
-        nested_connection_configs[field.original_name] = config
-
-        define_batch_method(batch_method) do |objects, context, lookahead:, **|
-          Loader.call(config, objects, context, Planner.plan(lookahead, context))
+        configs = (orders || { nil => order }).to_h do |order_name, columns|
+          [order_name, Config.new(field: field, association: association, order: columns, model: model,
+                                  cursor_scope: cursor_scope, max_parents_per_query: max_parents_per_query,
+                                  strategy: strategy, order_name: order_name)]
         end
-        define_method(field.method_sym) do |lookahead:, **|
-          dataload(Source, config, Planner.plan(lookahead, context), context, object)
+        nested_connection_configs[field.original_name] = configs
+        add_order_argument(field, orders.keys) if orders
+
+        define_batch_method(batch_method) do |objects, context, lookahead:, order_by: nil, **|
+          Loader.call(configs.fetch(order_by), objects, context, Planner.plan(lookahead, context))
+        end
+        define_method(field.method_sym) do |lookahead:, order_by: nil, **|
+          dataload(Source, configs.fetch(order_by), Planner.plan(lookahead, context), context, object)
         end
         field
       end
@@ -32,7 +38,7 @@ module GraphQL
         field = field(name, type, resolve_batch: batch_method, scope: false, **)
         config = Config.new(field: field, association: association, order: order, model: model, cursor_scope: :parent,
                             max_parents_per_query: max_parents_per_query, strategy: strategy, limit: limit)
-        nested_connection_configs[field.original_name] = config
+        nested_connection_configs[field.original_name] = { nil => config }
         plan = Planner::Plan.new(first: limit)
 
         define_batch_method(batch_method) do |objects, context, **|
@@ -45,6 +51,13 @@ module GraphQL
       end
 
       private
+
+      def add_order_argument(field, names)
+        enum = Class.new(GraphQL::Schema::Enum)
+        enum.graphql_name("#{graphql_name}#{field.name.upcase_first}Order")
+        names.each { |name| enum.value(name.to_s.upcase, value: name) }
+        field.argument(:order_by, enum, required: false, default_value: names.first, replace_null_with_default: true)
+      end
 
       # The object type resolves the field, also when an interface defines it.
       def define_batch_method(name, &)

@@ -91,7 +91,7 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
       schema = schema_with(:comments, Types::RecordConnection,
                            association: association, max_page_size: 10, order: orders[association],
                            strategy: strategy)
-      target = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments].target(Post)
+      target = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments][nil].target(Post)
       context = GraphQL::Query.new(schema, "{ __typename }").context
       sql_order = target.order.to_h
       cursor = ->(post, c) { c && GraphQL::NestedConnections::CursorCodec.encode(context, target, post.id, c) }
