@@ -123,6 +123,9 @@ module GraphQL
       # others before.
       def nulls_last?(column, direction) = nullable?(column) && (direction == :asc) == adapter.match?(/postg/i)
 
+      # Not on MySQL, whose range scan takes "or NULL", and which sorts all NULLs of a parent in a query of their own.
+      def split_nulls? = !through? && adapter.match?(/postg/i)
+
       def indexes
         model = @holder.klass
         model.with_connection { |connection| connection.indexes(model.table_name) }.map { |i| Array(i.columns) }

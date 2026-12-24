@@ -28,4 +28,26 @@ RSpec.describe GraphQL::NestedConnections::Query do
     skip "no recorded SQL for this database; record it with UPDATE_SQL_FIXTURES=1" unless File.exist?(path)
     expect(sqls).to eq(File.readlines(path, chomp: true))
   end
+
+  it "does not read the rows before a cursor when NULLs follow the values" do
+    skip "only PostgreSQL needs a query of its own for the NULLs" unless STRATEGIES.include?(:lateral)
+    Comment.connection.add_index(:comments, %i[post_id edited_at id])
+    post = Post.create!
+    Comment.insert_all(Array.new(2000) do |i|
+      { post_id: post.id, body: i.to_s, created_at: TestData::BASE_TIME,
+        edited_at: (TestData::BASE_TIME + i if i < 1500) }
+    end)
+    Comment.connection.execute("ANALYZE comments")
+    schema = schema_with(max_page_size: 3, order: { edited_at: :asc })
+    config = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments][nil]
+    cursor = GraphQL::NestedConnections::CursorCodec
+             .encode(context, config.target(Post), post.id, Comment.order(:edited_at, :id).offset(1497).first)
+    query = "query($after: String) { posts { comments(after: $after) { nodes { body } } } }"
+    page = nil
+    sql = capture_sql { page = schema.execute(query, variables: { "after" => cursor }).to_h }.last
+    plan = Comment.connection.select_values("EXPLAIN (ANALYZE) #{sql}").join("\n")
+
+    expect(page["data"]["posts"].last["comments"]["nodes"].map { |node| node["body"] }).to eq(%w[1498 1499 1500])
+    expect(plan.scan(/Rows Removed by Filter: (\d+)/).flatten.sum(&:to_i)).to be < 10
+  end
 end

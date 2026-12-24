@@ -10,43 +10,64 @@ module GraphQL
       REVERSE = { asc: :desc, desc: :asc }.freeze
 
       def self.page(strategy, base, target, plan, after, before, keys)
-        base = base.where(keyset(target, target.order, after.values)) if after
-        base = base.where(keyset(target, reverse(target.order), before.values)) if before
+        split = strategy != :window && target.split_nulls?
+        parts = [base]
+        [[after, target.order], [before, reverse(target.order)]].each do |cursor, order|
+          parts = parts.flat_map { |part| beyond_cursor(part, target, order, cursor.values, split) } if cursor
+        end
         order = plan.backward? ? reverse(target.order) : target.order
-        public_send(strategy, base, target, order, plan.size + 1, keys)
+        public_send(strategy, parts, target, order, plan.size + 1, keys)
+      end
+
+      # The relations that together have the rows after the cursor. Two when NULLs follow the values and split is true:
+      # PostgreSQL has no index condition for "at least this value, or NULL", and would read all rows before the cursor.
+      def self.beyond_cursor(relation, target, order, values, split)
+        rows = relation.where(keyset(target, order, values))
+        column, direction = order.first
+        return [rows] if !split || values.first.nil? || !target.nulls_last?(column, direction)
+
+        attribute = target.klass.arel_table[column]
+        [rows.where(attribute.gteq(values.first)), relation.where(attribute.eq(nil))]
       end
 
       # Ranks every child of the parents, then cuts.
-      def self.window(base, target, order, limit, keys)
+      def self.window(parts, target, order, limit, keys)
         table = target.klass.arel_table
         window = Arel::Nodes::Window.new.partition(target.owners).order(*order_nodes(table, order))
         rank = Arel::Nodes::NamedFunction.new("ROW_NUMBER", []).over(window).as(RANK)
         columns = [table[Arel.star], *(target.owners if target.through?), rank]
         page = Arel::Table.new(PAGE)
-        pages(target, target.for_parents(base, keys).select(columns), PAGE)
+        pages(target, target.for_parents(parts.sole, keys).select(columns), PAGE)
           .where(page[RANK].lteq(limit)).order(page[RANK].asc)
       end
 
       # Runs one LIMIT per parent, so an index on the parent's key and the order stops after the page.
-      def self.lateral(base, target, order, limit, keys)
+      def self.lateral(parts, target, order, limit, keys)
         parents = Arel::Table.new("__nc_parents")
         same_key = target.owners.zip(target.owner_aliases).map { |owner, name| owner.eq(parents[name]) }.reduce(:and)
-        children = limited(base.where(same_key), target, order, limit)
+        children = limited(parts.map { |part| part.where(same_key) }, target, order, limit)
         limited_pages("(#{target.parents(keys).to_sql}) __nc_parents CROSS JOIN LATERAL (#{children}) #{PAGE}",
                       target, order)
       end
 
       # The same LIMIT per parent for MySQL, which sorts all of a parent's children inside LATERAL and uses the index
       # order only when the parent's key is a constant.
-      def self.union(base, target, order, limit, keys)
-        pages = keys.map { |key| "(#{limited(target.for_parents(base, [key]), target, order, limit)})" }
+      def self.union(parts, target, order, limit, keys)
+        pages = keys.map do |key|
+          "(#{limited(parts.map { |part| target.for_parents(part, [key]) }, target, order, limit)})"
+        end
         limited_pages("(#{pages.join(" UNION ALL ")}) #{PAGE}", target, order)
       end
 
-      def self.limited(relation, target, order, limit)
+      def self.limited(parts, target, order, limit)
         table = target.klass.arel_table
-        relation.select([table[Arel.star], *(target.owners if target.through?)])
-                .order(*order_nodes(table, order)).limit(limit).to_sql
+        pages = parts.map do |part|
+          part.select([table[Arel.star], *(target.owners if target.through?)])
+              .order(*order_nodes(table, order)).limit(limit).to_sql
+        end
+        return pages.first if pages.one?
+
+        limited_pages("((#{pages.join(") UNION ALL (")})) #{PAGE}", target, order).limit(limit).to_sql
       end
 
       def self.limited_pages(from, target, order)
