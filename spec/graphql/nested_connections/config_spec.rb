@@ -66,6 +66,25 @@ RSpec.describe GraphQL::NestedConnections::Config do
       .to raise_error(error, /cannot go through another association/)
   end
 
+  it "uses a partial index only for an association with its condition" do
+    partial = ActiveRecord::Base.connection.supports_partial_index?
+    warning = output(/index on alerts \(post_id, level, id\)/).to_stderr
+    { alerts: partial, open_alerts: false }.each do |association, unusable|
+      schema = schema_with(:alerts, Types::RecordConnection, association: association, order: { level: :asc })
+      config = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:alerts][nil]
+      expect(config.strategy(config.target(Post))).to eq(unusable ? :window : STRATEGIES.last)
+      expect { GraphQL::NestedConnections.verify!(schema) }.public_send(unusable ? :to : :not_to, warning)
+    end
+  end
+
+  it "asks for an index with the directions of the order, forwards or backwards" do
+    expect { verify(order: { created_at: :desc, id: :asc }) }
+      .to output(/index on comments \(post_id, created_at DESC, id\)/).to_stderr
+    expect { verify(order: { created_at: :asc, id: :desc }) }
+      .to output(/index on comments \(post_id, created_at, id DESC\)/).to_stderr
+    expect { verify(order: { created_at: :asc }) }.not_to output.to_stderr
+  end
+
   it "picks :window when no index leads to a parent's children" do
     post_type = schema_with(association: :unindexed).query.fields["posts"].type.unwrap
     config = post_type.nested_connection_configs[:comments][nil]

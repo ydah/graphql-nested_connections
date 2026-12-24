@@ -170,13 +170,16 @@ module GraphQL
         model, keys, order = target.wanted_index
         return if model.nil? || target.indexes.any? { |columns| covers?(columns, keys, order) }
 
+        mixed = order.map(&:last).uniq.size > 1
+        columns = order.map { |column, direction| mixed && direction == :desc ? "#{column} DESC" : column }
         warn "graphql-nested_connections: #{field.path} would page faster with an index on " \
-             "#{model.table_name} (#{[*keys, *order].join(", ")})"
+             "#{model.table_name} (#{[*keys, *columns].join(", ")})"
       end
 
-      # The keys are compared for equality, so their order does not matter.
+      # The keys are compared for equality, so their order does not matter. An index can be read backwards.
       def covers?(columns, keys, order)
-        columns.first(keys.size).sort == keys.sort && columns.drop(keys.size).first(order.size) == order
+        columns.first(keys.size).map(&:first).sort == keys.sort &&
+          [order, Query.reverse(order)].include?(columns.drop(keys.size).first(order.size))
       end
 
       def error!(message)

@@ -98,7 +98,7 @@ module GraphQL
       # anyway.
       def best_strategy
         @best_strategy ||= begin
-          indexed = !through? && indexes.any? { |columns| holder_keys.include?(columns.first) }
+          indexed = !through? && indexes.any? { |columns| holder_keys.include?(columns.first.first) }
           (%i[lateral union].find { |strategy| obstacle(strategy).nil? } if indexed) || :window
         end
       end
@@ -134,16 +134,23 @@ module GraphQL
       # Not on MySQL, whose range scan takes "or NULL", and which sorts all NULLs of a parent in a query of their own.
       def split_nulls? = !through? && adapter.match?(/postg/i)
 
+      # [[column, direction], ...] of every index that the queries can use.
       def indexes
         model = @holder.klass
-        model.with_connection { |connection| connection.indexes(model.table_name) }.map { |i| Array(i.columns) }
+        indexes = model.with_connection { |connection| connection.indexes(model.table_name) }
+        indexes.select { |index| index.where.nil? || condition_met?(index.where) }.map do |index|
+          Array(index.columns).map do |column|
+            direction = index.orders.is_a?(Hash) ? index.orders[column] : index.orders
+            [column, (direction || :asc).to_s.downcase.to_sym]
+          end
+        end
       end
 
-      # [model, columns] of the index the queries want.
+      # [model, columns that hold the key, rest of the order] of the index the queries want.
       def wanted_index
         return if @owner_columns == Array(@holder.klass.primary_key)
 
-        [@holder.klass, holder_keys, through? ? [] : order.map(&:first) - holder_keys]
+        [@holder.klass, holder_keys, through? ? [] : order.to_h.except(*holder_keys).to_a]
       end
 
       private
@@ -154,6 +161,14 @@ module GraphQL
           type = @parent_class.type_for_attribute(parent)
           [nested? ? type : @holder.klass.type_for_attribute(owner), type]
         end
+      end
+
+      # Whether the association limits the children to those in a partial index.
+      # ponytail: compares which columns the conditions name, not what they say about them; only the database could.
+      def condition_met?(index_condition)
+        association = apply_scope(@holder, @holder.klass.all).to_sql
+        named = ->(sql) { @holder.klass.column_names.select { |name| sql.match?(/\b#{Regexp.escape(name)}\b/) } }
+        (named.call(index_condition) - named.call(association) - holder_keys).empty?
       end
 
       def adapter = klass.with_connection(&:adapter_name)

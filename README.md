@@ -148,6 +148,9 @@ many children a parent has. With 100 parents of 1,000 children each, the median 
 `strategy: :window` on MySQL for an association whose parents all have few children. See
 [docs/benchmarks.md](docs/benchmarks.md).
 
+`:auto` and `verify!` count a partial index only when the association's own scope has conditions on the columns that the
+index's condition names. If `filter:` or `scope_items` adds those conditions instead, pass `strategy: :lateral`.
+
 ### Authorization
 
 The generated fields set `scope: false`, because graphql-ruby's scope extension would call `scope_items` on the
@@ -166,8 +169,8 @@ GraphQL::NestedConnections.verify!(AppSchema)
 
 It raises `GraphQL::NestedConnections::ConfigurationError` for a missing association, an association that is not a
 `has_many`, a scope that takes the parent as an argument, a missing order column, or a field with
-no page size. It warns when the child table has no index on the foreign key followed by the order columns (for
-`through:`, when the through table has none on its foreign key), such as:
+no page size. It warns when the child table has no index on the foreign key followed by the order columns, in the
+order's directions or all of them reversed (for `through:`, when the through table has none on its foreign key), such as:
 
 ```ruby
 add_index :comments, [:post_id, :created_at, :id], order: { created_at: :desc, id: :desc }

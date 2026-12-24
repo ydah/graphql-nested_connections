@@ -15,6 +15,13 @@ ActiveRecord::Schema.define do
     t.datetime :edited_at, precision: 6
   end
   add_index :comments, %i[post_id created_at id], order: { created_at: :desc, id: :desc }
+  create_table :alerts, force: true do |t|
+    t.bigint :post_id
+    t.integer :level, null: false
+    t.datetime :closed_at
+  end
+  # MySQL has no partial indexes and ignores the condition.
+  add_index :alerts, %i[post_id level id], where: "closed_at IS NULL"
   create_table :tags, force: true do |t|
     t.string :name, null: false
     t.integer :weight
@@ -116,7 +123,12 @@ class Post < ActiveRecord::Base
   has_many :links
   has_many :linked_posts, through: :links, source: :subject, source_type: "Post"
   has_many :counted_comments, class_name: "Comment", counter_cache: :counted_comments_count
+  has_many :alerts
+  has_many :open_alerts, -> { where(closed_at: nil) }, class_name: "Alert"
   has_many :titled_comments, ->(post) { where(body: post.title) }, class_name: "Comment"
+end
+
+class Alert < ActiveRecord::Base
 end
 
 class Comment < ActiveRecord::Base
