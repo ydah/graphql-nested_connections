@@ -220,8 +220,10 @@ MariaDB is not supported.
   as if the association were `distinct`.
 - For `through:` one association, a scope with a condition on the other of the two tables has to name it in a Hash, as in
   `where(taggings: { hidden: false })`, or with `references(:taggings)` if the condition is a string.
-- The columns of `order:` cannot be binary, single-precision floats, JSON, arrays, ranges, `hstore` or `money`, which
-  raise `ConfigurationError`.
+- The columns of `order:` cannot be binary, single-precision floats, JSON, arrays, ranges, `hstore`, `money`, or MySQL's
+  `ENUM` and `SET`, which raise `ConfigurationError`. An `enum` of Active Record on an integer or string column is fine.
+- A MySQL `TIME` in `order:` has to be a time of day. The mysql2 gem cannot read `25:00:00` and drops the sign of
+  `-01:00:00`.
 - Active Record drops the host part of an `inet` such as `10.0.0.1/8`, so paging by such a column can repeat or skip
   rows. Addresses without a netmask are fine. Paging past the time `24:00:00` on PostgreSQL is an `Invalid cursor`.
 - For `through:`, the page query reads every child of the loaded parents before cutting each page, so it slows down with

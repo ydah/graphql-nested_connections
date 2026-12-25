@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- `order:` refuses `ENUM` and `SET` columns of MySQL with a `ConfigurationError`. MySQL sorts them by position but compares them with a cursor by their text, so pages repeated or skipped rows
 - Parents loaded without their primary key, as with `Post.select(:title)`, raise `ConfigurationError`. They looked like parents without children
 - `order: :created_at` raises a `ConfigurationError` that shows the form it takes, in place of a `NoMethodError`
 - With a `fiber_limit` on `GraphQL::Dataloader`, the legacy runtime loads all parents at once. It loaded no more of them per query than the limit allows fibers, so 200 parents with a limit of 5 took 501 queries for three fields instead of 4

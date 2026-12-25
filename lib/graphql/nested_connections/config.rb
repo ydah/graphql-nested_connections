@@ -166,9 +166,10 @@ module GraphQL
       INEXACT = %i[binary json jsonb hstore money int4range int8range numrange daterange tsrange tstzrange].freeze
       private_constant :INEXACT
 
+      # MySQL sorts ENUM and SET by the position of the value, but compares them with a string by their text.
       # Single precision: the database compares the digits it printed as a double, and they are not equal.
       def inexact?(klass, column)
-        INEXACT.include?(column.type) || column.try(:array) ||
+        INEXACT.include?(column.type) || column.try(:array) || column.sql_type.match?(/\A(enum|set)\(/i) ||
           (column.sql_type.match?(/\A(real|float)/i) && !klass.with_connection(&:adapter_name).match?(/sqlite/i))
       end
 
