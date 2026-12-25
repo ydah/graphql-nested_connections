@@ -28,6 +28,8 @@
 
 ### Fixed
 
+- Parents loaded without their primary key, as with `Post.select(:title)`, raise `ConfigurationError`. They looked like parents without children
+- `order: :created_at` raises a `ConfigurationError` that shows the form it takes, in place of a `NoMethodError`
 - With a `fiber_limit` on `GraphQL::Dataloader`, the legacy runtime loads all parents at once. It loaded no more of them per query than the limit allows fibers, so 200 parents with a limit of 5 took 501 queries for three fields instead of 4
 - The gem needs graphql 2.6.2. In older ones, `Execution::Next` raises `NoMethodError` in place of an error such as `Invalid cursor`
 - `strategy: :auto` no longer relies on a partial index whose condition the association does not have. It read the whole child table once per parent

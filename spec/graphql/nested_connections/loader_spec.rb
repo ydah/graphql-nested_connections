@@ -35,6 +35,12 @@ RSpec.describe GraphQL::NestedConnections::Loader do
     expect(result[0].has_previous_page).to be(true)
   end
 
+  it "refuses a parent loaded without its key, and finds nothing for one that is not saved" do
+    expect { load(Post.select(:title).to_a) }
+      .to raise_error(GraphQL::NestedConnections::ConfigurationError, /a Post was loaded without id/)
+    expect(load([Post.new]).first.nodes).to eq([])
+  end
+
   it "splits the parents into max_parents_per_query per query" do
     small = GraphQL::NestedConnections::Config.new(
       field: config.field, association: :comments, order: config.order, model: nil, cursor_scope: :parent,

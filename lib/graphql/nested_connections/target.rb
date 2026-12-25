@@ -39,7 +39,14 @@ module GraphQL
       # A parent's key is one value, or an array when the key has several columns. nil when a column is NULL.
       def parent_key(parent)
         values = @parent_columns.map { |name| parent[name] }
-        key(values) unless values.any?(nil)
+        return key(values) unless values.any?(nil)
+
+        # Active Record finds no children then, as if the parent had none.
+        missing = @parent_columns.zip(values).filter_map { |name, value| name if value.nil? }
+        return unless parent.persisted? && missing.intersect?(Array(parent.class.primary_key))
+
+        raise ConfigurationError, "a #{parent.class.name} was loaded without #{missing.join(", ")}, which finds its " \
+                                  "#{@reflection.name}"
       end
 
       # The key of the parent a row belongs to, from the owner columns' values as the database returned them. The column

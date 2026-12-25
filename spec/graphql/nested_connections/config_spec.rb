@@ -50,6 +50,10 @@ RSpec.describe GraphQL::NestedConnections::Config do
     expect { verify(order: { created_at: :sideways }) }.to raise_error(error, /must be :asc or :desc/)
   end
 
+  it "rejects an order that is not a Hash" do
+    expect { schema_with(order: :created_at) }.to raise_error(error, /order must be a Hash.*got :created_at/)
+  end
+
   it "rejects an unknown cursor_scope" do
     expect { verify(cursor_scope: :everywhere) }.to raise_error(error, /cursor_scope must be one of/)
   end
