@@ -126,6 +126,31 @@ end
 `ActiveRecord::Relation`. It applies to the page and to `totalCount`, before `scope_items`. Fields with the same
 arguments still load together. Arguments without a `filter:` raise `ConfigurationError`.
 
+### Values of the through table
+
+An edge knows its parent and its node, so a field of the edge can load the row that links them, such as a member's role
+in a team:
+
+```ruby
+class Types::MembershipEdge < GraphQL::Types::Relay::BaseEdge
+  node_type Types::UserType
+  field :role, String, null: false, resolve_batch: true
+
+  # The legacy runtime calls this one.
+  def role = dataload_record(Membership, [object.parent.id, object.node.id], find_by: %i[team_id user_id]).role
+
+  # Execution::Next calls this one.
+  def self.role(edges, context)
+    keys = edges.map { |edge| [edge.parent.id, edge.node.id] }
+    context.dataload_all_records(Membership, keys, find_by: %i[team_id user_id]).map(&:role)
+  end
+end
+```
+
+This takes one more query for all edges. With `resolve_legacy_instance_method: true` in place of the class method,
+`Execution::Next` would run one per edge. Give the connection type this `edge_type`, and the through table a unique index
+on the two columns.
+
 ### Counting many children
 
 Unlike a page, `totalCount` takes longer the more children a parent has, because the database counts all of them. If the

@@ -34,6 +34,44 @@ RSpec.describe "nested connections on both runtimes" do
     }
   GRAPHQL
 
+  # The example in the README.
+  it "loads values of the through table for the edges in one query" do
+    tag_type = Class.new(GraphQL::Schema::Object) do
+      graphql_name "Tag"
+      field :name, String, null: false
+    end
+    edge = Class.new(GraphQL::Types::Relay::BaseEdge) do
+      graphql_name "TaggingEdge"
+      node_type tag_type
+      field :hidden, "Boolean", null: false, resolve_batch: true
+      define_singleton_method(:hidden) do |edges, context|
+        keys = edges.map { |edge| [edge.parent.id, edge.node.id] }
+        context.dataload_all_records(Tagging, keys, find_by: %i[post_id tag_id]).map(&:hidden)
+      end
+      define_method(:hidden) do
+        dataload_record(Tagging, [object.parent.id, object.node.id], find_by: %i[post_id tag_id]).hidden
+      end
+    end
+    connection = Class.new(GraphQL::Types::Relay::BaseConnection) do
+      graphql_name "TaggingConnection"
+      edge_type edge
+    end
+    tags = %w[x y z].map { |name| Tag.create!(name: name) }
+    [[true, false, true], [false, true, false]].each do |hidden|
+      post = create_post(0)
+      tags.zip(hidden) { |tag, value| Tagging.create!(post: post, tag: tag, hidden: value) }
+    end
+    schema = schema_with(:tags, connection, order: { name: :asc })
+    %i[execute execute_next].each do |execute|
+      result = nil
+      expect { result = schema.public_send(execute, "{ posts { tags(first: 2) { edges { hidden node { name } } } } }") }
+        .to make_sql_queries(3)
+      pages = result.to_h["data"]["posts"].map { |post| post["tags"]["edges"] }
+      expect(pages.map { |edges| edges.map { |e| [e["node"]["name"], e["hidden"]] } })
+        .to eq([[["x", true], ["y", false]], [["x", false], ["y", true]]])
+    end
+  end
+
   it "returns each parent's page and count" do
     create_post(3, title: "a")
     create_post(0, title: "b")
