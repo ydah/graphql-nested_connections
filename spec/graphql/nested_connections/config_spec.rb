@@ -200,4 +200,15 @@ RSpec.describe GraphQL::NestedConnections::Config do
         .to raise_error(error, /ArrayComment.scope_items must return an ActiveRecord::Relation/)
     end
   end
+
+  it "finds a schema that cannot batch in the legacy runtime" do
+    query_type = AppSchema.query
+    bare = Class.new(GraphQL::Schema) { query query_type }
+    expect { GraphQL::NestedConnections.verify!(bare) }.to raise_error(error, /needs `use GraphQL::Dataloader`/)
+    only_next = Class.new(GraphQL::Schema) do
+      query query_type
+      use GraphQL::Execution::Next
+    end
+    expect { GraphQL::NestedConnections.verify!(only_next) }.not_to raise_error
+  end
 end

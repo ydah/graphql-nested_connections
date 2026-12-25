@@ -35,6 +35,32 @@ RSpec.describe "nested connections on both runtimes" do
   GRAPHQL
 
   # The example in the README.
+  it "loads an association of the nodes in one query" do
+    post_type = Class.new(GraphQL::Schema::Object) do
+      graphql_name "CommentPost"
+      field :title, String
+    end
+    comment_type = Class.new(GraphQL::Schema::Object) do
+      graphql_name "Comment"
+      field :notes, [Types::RecordType], null: false, dataload: { association: true }
+      field :post, post_type, dataload: { association: true }
+
+      def notes = dataload_association(:notes)
+      def post = dataload_association(:post)
+    end
+    3.times { |i| create_post(2, title: "p#{i}").comments.each { |comment| Note.create!(owner: comment, rank: i) } }
+    schema = schema_with(:comments, comment_type.connection_type)
+    query = "{ posts { comments(first: 2) { nodes { notes { id } post { title } } } } }"
+    %i[execute execute_next].each do |execute|
+      result = nil
+      expect { result = schema.public_send(execute, query).to_h }.to make_sql_queries(3)
+      nodes = result["data"]["posts"].flat_map { |post| post["comments"]["nodes"] }
+      expect(nodes.map { |node| [node["notes"].size, node["post"]["title"]] })
+        .to eq([[1, "p0"], [1, "p0"], [1, "p1"], [1, "p1"], [1, "p2"], [1, "p2"]])
+    end
+  end
+
+  # The example in the README.
   it "loads values of the through table for the edges in one query" do
     tag_type = Class.new(GraphQL::Schema::Object) do
       graphql_name "Tag"

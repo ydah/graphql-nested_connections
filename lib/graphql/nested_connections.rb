@@ -35,8 +35,17 @@ module GraphQL
 
         owner.nested_connection_configs.fetch(field.original_name, {}).values
       end
+      verify_dataloader!(schema) if configs.any?
       configs.uniq.each { |config| config.verify!(schema) }
       nil
     end
+
+    # Without one, the legacy runtime fails at the first of these fields. Execution::Next does not need it.
+    def self.verify_dataloader!(schema)
+      return if schema.dataloader_class != GraphQL::Dataloader::NullDataloader || schema.respond_to?(:execute_next)
+
+      raise ConfigurationError, "#{schema} needs `use GraphQL::Dataloader`"
+    end
+    private_class_method :verify_dataloader!
   end
 end

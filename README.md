@@ -67,6 +67,20 @@ as `comments` and `latest_comments`, run at the same time, each on a database co
 Each loaded child is linked to its parent record, as `post.comments` would, so `comment.post` runs no query (when Rails
 knows the inverse association).
 
+### Associations of the nodes
+
+This gem loads the nodes, but not what the fields of a node read from them. A plain `field :author, Types::UserType` on
+`Types::CommentType` runs one query for every comment. Let graphql-ruby's dataloader load the authors of all comments
+together:
+
+```ruby
+class Types::CommentType < Types::BaseObject
+  field :author, Types::UserType, dataload: { association: true }  # Execution::Next uses this option
+
+  def author = dataload_association(:author)                       # the legacy runtime calls this method
+end
+```
+
 ### Options
 
 `nested_connection` takes every `field` option and these:
@@ -218,7 +232,8 @@ in a test, call:
 GraphQL::NestedConnections.verify!(AppSchema)
 ```
 
-It raises `GraphQL::NestedConnections::ConfigurationError` for a missing association, an association that is not a
+It raises `GraphQL::NestedConnections::ConfigurationError` for a schema without `use GraphQL::Dataloader` (unless it uses
+`GraphQL::Execution::Next`), a missing association, an association that is not a
 `has_many`, a scope that takes the parent as an argument, a missing order column, a `filter:` whose keywords do not fit
 the arguments of the field, or a field with no page size. It warns when the child table has no index on the foreign key followed by the order columns, in the
 order's directions or all of them reversed (for `through:`, when the through table has none on its foreign key), such as:
