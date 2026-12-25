@@ -49,7 +49,8 @@ end
 ```
 
 `posts { comments(first: 10) { totalCount edges { node { body } } } }` now runs one query for the posts, one for
-all their comment pages, and one for all their counts.
+all their comment pages, and one for all their counts. A nested connection of `CommentType` would add at most two more
+queries, for all comments of all posts together.
 
 In a Rails app, `Types::CommentConnection` can inherit from the generated `Types::BaseConnection` instead. Use it
 wherever you would use `Types::CommentType.connection_type`, since a schema cannot have two types of that name. For

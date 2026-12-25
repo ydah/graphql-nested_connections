@@ -20,6 +20,38 @@ RSpec.describe GraphQL::NestedConnections::BatchSource do
     expect(results).to all(eq("all" => [[["p0-1"]], [["p1-1"]], [["p2-1"]]], "one" => [[["p1-1"]]]))
   end
 
+  it "adds two queries for each level of connections in connections, however many parents the level has" do
+    connection = lambda do |node_type|
+      Class.new(GraphQL::Types::Relay::BaseConnection) do
+        graphql_name "#{node_type.graphql_name}Connection"
+        edge_type node_type.edge_type
+        field :total_count, Integer, null: false
+      end
+    end
+    note_type = Class.new(Types::BaseObject) do
+      graphql_name "Note"
+      field :rank, Integer, null: false
+    end
+    tag_type = Class.new(Types::BaseObject) do
+      graphql_name "Tag"
+      field :name, String, null: false
+      nested_connection :notes, connection.call(note_type), null: false, order: { rank: :asc }
+    end
+    tags = %w[x y z].map { |name| Tag.create!(name: name) }
+    tags.each_with_index { |tag, i| (i + 2).times { |rank| tag.notes.create!(rank: rank) } }
+    posts.each_with_index { |post, i| post.tags = tags.rotate(i) }
+    schema = schema_with(:tags, connection.call(tag_type), order: { name: :asc })
+    query = "{ posts { tags(first: 2) { totalCount nodes { name notes(last: 1) { totalCount nodes { rank } } } } } }"
+    page = { "totalCount" => 3, "nodes" => [["x", 2, 1], ["y", 3, 2]].map do |name, count, last|
+      { "name" => name, "notes" => { "totalCount" => count, "nodes" => [{ "rank" => last }] } }
+    end }
+    %i[execute execute_next].each do |run|
+      result = nil
+      expect { result = schema.public_send(run, query).to_h }.to make_sql_queries(5)
+      expect(result).to eq("data" => { "posts" => [{ "tags" => page }] * 3 })
+    end
+  end
+
   it "loads more parents at once than the dataloader may have fibers" do
     12.times { |i| Post.create!(title: "more#{i}") }
     schema = schema_with
