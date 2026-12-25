@@ -87,6 +87,9 @@ ActiveRecord::Schema.define do
     t.text :settings
     t.text :secret
     t.binary :digest, limit: 32, null: false, default: ""
+    t.float :weight, limit: 53
+    t.json :parts
+    t.integer :sizes, array: true if t.respond_to?(:int4range)
   end
   create_table :order, force: true do |t|
     t.string :record_type, null: false

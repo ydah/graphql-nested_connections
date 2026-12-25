@@ -133,9 +133,27 @@ RSpec.describe "models" do
     end
   end
 
+  it "pages past infinite numbers, and past NaN on PostgreSQL" do
+    literals = { "sqlite3" => %w[9e999 -9e999], "postgresql" => ["'Infinity'", "'-Infinity'", "'NaN'"] }
+    literals = literals[ENV.fetch("DB", "sqlite3")]
+    skip "MySQL has neither" unless literals
+    dog = Dog.create!
+    # Active Record would write the text 'Infinity' on SQLite.
+    (["1.5", "NULL", "0.1"] + (literals * 3)).each do |weight|
+      Toy.where(id: Toy.create!(animal_id: dog.id)).update_all("weight = #{weight}")
+    end
+    %i[asc desc].product(STRATEGIES).each do |direction, strategy|
+      schema = schema_with(:records, Types::RecordConnection, association: :toys, parent: Animal, strategy: strategy,
+                                                              order: { weight: direction })
+      expect(all_pages(schema, query)).to eq(Toy.order(weight: direction, id: direction).ids)
+    end
+  end
+
   it "refuses to order by a column whose value a cursor cannot hold" do
-    expect { config(:toys, :auto, order: { digest: :asc }).target(Animal) }
-      .to raise_error(GraphQL::NestedConnections::ConfigurationError, /cannot hold the exact value of toys.digest/)
+    (%w[digest parts sizes] & Toy.column_names).each do |column|
+      expect { config(:toys, :auto, order: { column => :asc }).target(Animal) }
+        .to raise_error(GraphQL::NestedConnections::ConfigurationError, /cannot hold the exact value of toys.#{column}/)
+    end
   end
 
   it "resolves a field that an interface defines" do

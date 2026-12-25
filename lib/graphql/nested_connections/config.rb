@@ -160,9 +160,14 @@ module GraphQL
         columns.to_a
       end
 
+      # Active Record reads a JSON null and an empty range as nil, and quotes the others in a way that PostgreSQL does
+      # not compare with the column.
+      INEXACT = %i[binary json jsonb hstore money int4range int8range numrange daterange tsrange tstzrange].freeze
+      private_constant :INEXACT
+
       # Single precision: the database compares the digits it printed as a double, and they are not equal.
       def inexact?(klass, column)
-        column.type == :binary ||
+        INEXACT.include?(column.type) || column.try(:array) ||
           (column.sql_type.match?(/\A(real|float)/i) && !klass.with_connection(&:adapter_name).match?(/sqlite/i))
       end
 

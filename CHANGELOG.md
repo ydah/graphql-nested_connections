@@ -36,8 +36,9 @@
 - Paging by a column with a custom type, a `serialize` column or an enum no longer skips or repeats rows. Neither does a `time` with a fraction of a second, or a `normalizes` column with rows from before it was declared
 - A foreign key whose type differs from the parent's key, such as a polymorphic id that is a string, matches its parent
 - Tables named like a SQL keyword or with a schema work with `:window`
-- Paging past an infinite number or time on PostgreSQL
-- A cursor with a number too large for its column or a NUL character is an `Invalid cursor` instead of an exception
+- Paging past an infinite number or time on PostgreSQL, past `NaN` on PostgreSQL, and past an infinite number on SQLite
+- `order:` with a JSON, array, range, `hstore` or `money` column raises `ConfigurationError`. Paging by one repeated or skipped rows, or raised a SQL error
+- A cursor that a client has altered, such as one with a number in place of a time, too large a number or a NUL character, is an `Invalid cursor` instead of an exception
 - A `limit` in the scope of a through association is ignored, as Active Record does, and `readonly` and `strict_loading` are kept
 - `nested_connection` and `top_n` work on interfaces with `Execution::Next`
 - An empty `after` counts as no cursor, as in graphql-ruby, instead of returning `Invalid cursor`

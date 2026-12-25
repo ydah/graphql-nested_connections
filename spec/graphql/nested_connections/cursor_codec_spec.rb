@@ -43,14 +43,21 @@ RSpec.describe GraphQL::NestedConnections::CursorCodec do
     it "rejects a cursor that is #{description}" do
       cursor ||= [
         nil, nil, nil,
-        encode_raw(["nc0", 1, "2026-01-01T00:00:00Z", 1]),
+        encode_raw(["nc0", 1, "2026-01-01T00:00:00.000000Z", 1]),
         encode_raw(["nc1", 1, 1]),
         encode_raw(["nc1", 1, "not a time", 1]),
-        encode_raw(["nc1", 1, "2026-01-01T00:00:00Z", 10**30]),
-        encode_raw(["nc1", 1, "2026-01-01T00:00:00Z\0", 1]),
+        encode_raw(["nc1", 1, "2026-01-01T00:00:00.000000Z", 10**30]),
+        encode_raw(["nc1", 1, "2026-01-01T00:00:00.000000Z\0", 1]),
         encode_raw(["nc1", 1, nil, 1])
       ][index]
       expect { codec.decode(context, cursor, target) }.to raise_error(GraphQL::ExecutionError, "Invalid cursor")
+    end
+  end
+
+  it "rejects a cursor with another kind of value in place of a time" do
+    [1, -1.5, true, [], [1], {}, { "float" => "NaN" }, { "float" => "x" }, "2026-01-01"].each do |value|
+      expect { codec.decode(context, encode_raw(["nc1", 1, value, 1]), target) }
+        .to raise_error(GraphQL::ExecutionError, "Invalid cursor"), value.inspect
     end
   end
 

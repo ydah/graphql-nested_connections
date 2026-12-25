@@ -6,19 +6,25 @@ module GraphQL
     # with orders: has "nc1:name of the order" in front, because the values mean nothing in another order.
     module CursorCodec
       VERSION = "nc1"
-      INFINITY = "infinity" # JSON has no infinite numbers, but PostgreSQL has, also as times
+      # JSON does not have these numbers, but PostgreSQL has, the infinite ones also as times.
+      FLOAT = "float"
+      TIMES = %i[date datetime timestamp timestamptz time].freeze
+      FLOATS = [Float::INFINITY, -Float::INFINITY, Float::NAN].to_h { |float| [float.to_s, float] }.freeze
 
       Cursor = Data.define(:parent_key, :values)
 
       def self.encode(context, target, parent_key, record)
-        values = target.order.map do |column, _direction|
-          value = stored_type(target, column).serialize(record[column])
-          next { INFINITY => value <=> 0 } if value.is_a?(Float) && value.infinite?
-
-          value.acts_like?(:time) ? time(value) : value # the value of a time column is not a Time
-        end
+        values = target.order.map { |column, _direction| dump(stored_type(target, column).serialize(record[column])) }
         context.schema.cursor_encoder.encode(JSON.dump([version(target), portable(parent_key), *values]), nonce: true)
       end
+
+      # A serialized value as JSON can hold it.
+      def self.dump(value)
+        return { FLOAT => value.to_s } if value.is_a?(Float) && !value.finite?
+
+        value.acts_like?(:time) ? time(value) : value # the value of a time column is not a Time
+      end
+      private_class_method :dump
 
       def self.version(target) = [VERSION, target.order_name].compact.join(":")
       private_class_method :version
@@ -47,12 +53,17 @@ module GraphQL
 
         values = target.order.zip(values).map do |(column, _), value|
           next if value.nil? && target.nullable?(column)
-          next Float::INFINITY * value.fetch(INFINITY) if value.is_a?(Hash) && target.infinity?
+
+          # Active Record takes any object for a time.
+          time = TIMES.include?(target.klass.columns_hash[column].type)
+          raise invalid if value.is_a?(Array) || (time && [String, Hash].none? { |type| value.is_a?(type) })
 
           type = stored_type(target, column)
-          decoded = type.deserialize(value)
+          decoded = value.is_a?(Hash) ? FLOATS.fetch(value.fetch(FLOAT)) : type.deserialize(value)
           stored = type.serialize(decoded) # raises for a number the column cannot hold
-          raise invalid if decoded.nil?
+          # Only what encode makes of a value of the column. Others can break the query.
+          raise invalid if decoded.nil? || JSON.parse(JSON.dump([dump(stored)])) != [value]
+          next target.float(stored, type) || raise(invalid) if value.is_a?(Hash)
           next decoded if type.equal?(target.klass.type_for_attribute(column))
 
           Arel::Nodes::Quoted.new(stored) # a condition would normalize the value

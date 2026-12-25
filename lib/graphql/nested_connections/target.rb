@@ -124,8 +124,14 @@ module GraphQL
 
       def sqlite? = adapter.match?(/sqlite/i)
 
-      # Active Record compares numbers with the text 'Infinity' on SQLite, and every number is less than a text.
-      def infinity? = adapter.match?(/postg/i)
+      # An infinite number or NaN for a condition, or nil when the column cannot have it. Active Record would quote it
+      # as a text on SQLite, where every number is less than a text.
+      def float(value, type)
+        return if value.nan? && type.type != :float
+        return value if adapter.match?(/postg/i)
+
+        Arel.sql(value.positive? ? "9e999" : "-9e999") if sqlite? && value.infinite?
+      end
 
       def nullable?(column) = klass.columns_hash[column].null
 

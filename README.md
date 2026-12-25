@@ -221,8 +221,10 @@ MariaDB is not supported.
   as if the association were `distinct`.
 - For `through:` one association, a scope with a condition on the other of the two tables has to name it in a Hash, as in
   `where(taggings: { hidden: false })`, or with `references(:taggings)` if the condition is a string.
-- The columns of `order:` cannot be binary or single-precision floats, which raise `ConfigurationError`. On SQLite,
-  paging does not work past an infinite number.
+- The columns of `order:` cannot be binary, single-precision floats, JSON, arrays, ranges, `hstore` or `money`, which
+  raise `ConfigurationError`.
+- Active Record drops the host part of an `inet` such as `10.0.0.1/8`, so paging by such a column can repeat or skip
+  rows. Addresses without a netmask are fine. Paging past the time `24:00:00` on PostgreSQL is an `Invalid cursor`.
 - For `through:`, the page query reads every child of the loaded parents before cutting each page, so it slows down with
   the number of children per parent.
 
