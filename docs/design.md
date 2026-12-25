@@ -398,7 +398,7 @@ graphql-ruby は、リストと connection のフィールドに既定で ScopeE
 
 | 状況 | 扱い |
 |---|---|
-| 関連がない、has_many 以外（v0.1）、親に依存するスコープ、並び順の列が NULL を許す | ConfigurationError（`verify!` または初回の解決時） |
+| 関連がない、has_many 以外（v0.1）、親に依存するスコープ | ConfigurationError（`verify!` または初回の解決時） |
 | 親が ActiveRecord のレコードでない | ConfigurationError |
 | カーソルの形式が不正、版が違う | 該当する親に ExecutionError |
 | カーソルの親が一致しない（`cursor_scope: :parent`） | 該当する親に ExecutionError |
