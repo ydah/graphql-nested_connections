@@ -205,7 +205,7 @@ Each batch emits `load.graphql_nested_connections` through `ActiveSupport::Notif
 | Dependency | Versions |
 |---|---|
 | Ruby | 3.3, 3.4, 4.0 |
-| graphql | >= 2.6, < 3 |
+| graphql | >= 2.6.2, < 3 |
 | activerecord | 7.2, 8.0, 8.1 |
 | PostgreSQL | versions in upstream support |
 | MySQL | 8.0 and later (CI runs 8.4) |

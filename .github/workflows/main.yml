@@ -43,6 +43,20 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec rspec
+  oldest:
+    runs-on: ubuntu-latest
+    name: Oldest allowed dependencies
+    env:
+      BUNDLE_GEMFILE: gemfiles/oldest.gemfile
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+      - run: bundle exec rspec
   lint:
     runs-on: ubuntu-latest
     steps:

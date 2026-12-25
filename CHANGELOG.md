@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- The gem needs graphql 2.6.2. In older ones, `Execution::Next` raises `NoMethodError` in place of an error such as `Invalid cursor`
 - `strategy: :auto` no longer relies on a partial index whose condition the association does not have. It read the whole child table once per parent
 - `verify!` warns when an index has the order's columns but not its directions
 - `nested_connection` takes a connection type whose name does not end in `Connection`. The field had no `first` and `after`

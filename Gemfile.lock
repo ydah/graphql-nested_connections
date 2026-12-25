@@ -3,7 +3,7 @@ PATH
   specs:
     graphql-nested_connections (0.1.0)
       activerecord (>= 7.2)
-      graphql (>= 2.6, < 3)
+      graphql (>= 2.6.2, < 3)
 
 GEM
   remote: https://rubygems.org/
