@@ -73,6 +73,14 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
     Post.connection.execute("ANALYZE #{tables}") if STRATEGIES.include?(:lateral)
   end
 
+  def in_order(relation, order, last)
+    order.to_a.push(last).reduce(relation) do |ordered, (column, direction)|
+      direction, nulls = direction.to_s.split("_", 2)
+      node = relation.arel_table[column].public_send(direction)
+      ordered.order(nulls ? node.public_send(nulls) : node)
+    end
+  end
+
   # graphql-ruby pages by offset, so the cursors are the 1-based positions of the rows.
   def expected(context, relation, first, last, after, before)
     ids = relation.map(&:id)
@@ -100,7 +108,9 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
       filter = ->(children, _context, max_id: nil) { max_id ? children.where(id: ..max_id) : children }
       columns = nullable.fetch(Post.reflect_on_association(association).klass.name)
       named = { given: orders[association], by_id: { id: :asc }, nulls_asc: columns.to_h { |column| [column, :asc] },
-                nulls_mixed: columns.zip(%i[desc asc]).to_h }
+                nulls_mixed: columns.zip(%i[desc asc]).to_h,
+                nulls_inside: columns.zip(%i[desc_nulls_last asc_nulls_first]).to_h,
+                nulls_outside: columns.zip(%i[asc_nulls_last desc_nulls_first]).to_h }
       schema = schema_with(:comments, Types::RecordConnection,
                            association: association, max_page_size: 10, strategy: strategy,
                            order: {}, orders: named, filter: filter) do
@@ -121,7 +131,8 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
           target = configs[order].target(Post)
           max_id = target.klass.ids.sample(random: random) if random.rand < 0.4
           relations = (post ? [post] : all).map do |parent|
-            relation = parent.public_send(association).distinct.reorder(target.order.to_h)
+            ids = parent.public_send(association).reorder(nil).distinct.ids
+            relation = in_order(target.klass.where(id: ids), named[order], target.order.last)
             max_id ? relation.where(id: ..max_id) : relation
           end
           children = post ? relations.first.to_a : []

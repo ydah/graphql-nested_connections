@@ -107,8 +107,21 @@ another, so renaming an order invalidates its cursors. `verify!` checks the colu
 
 Children whose column is NULL come where the database puts them, as with `order` in Active Record: PostgreSQL treats
 NULL as larger than every value, and MySQL and SQLite as smaller. So `{ published_at: :desc }` starts with the
-unpublished children on PostgreSQL and ends with them elsewhere. Leave them out with a scope on the association if they
-should not appear.
+unpublished children on PostgreSQL and ends with them elsewhere. Say where they come with `:asc_nulls_first`,
+`:asc_nulls_last`, `:desc_nulls_first` or `:desc_nulls_last`:
+
+```ruby
+order: { published_at: :desc_nulls_last }
+```
+
+PostgreSQL needs an index of the same form to stop after the page, for which `verify!` asks:
+
+```ruby
+add_index :comments, [:post_id, :published_at, :id], order: { published_at: "DESC NULLS LAST", id: :desc }
+```
+
+MySQL and SQLite have no such index. There, a direction that differs from the database's own sorts all children of each
+parent. SQLite takes it from version 3.30.
 
 ### Filtering by arguments
 

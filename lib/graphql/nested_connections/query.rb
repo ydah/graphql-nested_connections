@@ -7,7 +7,9 @@ module GraphQL
       RANK = "__nc_rn"
       COUNT = "__nc_count"
       PAGE = "__nc_page"
-      REVERSE = { asc: :desc, desc: :asc }.freeze
+      # NULLs come where the database puts them, unless the direction says where.
+      REVERSE = { asc: :desc, asc_nulls_first: :desc_nulls_last, asc_nulls_last: :desc_nulls_first }
+                .then { |pairs| pairs.merge(pairs.invert) }.freeze
 
       def self.page(strategy, base, target, plan, after, before, keys)
         split = strategy != :window && target.split_nulls?
@@ -27,7 +29,8 @@ module GraphQL
         return [rows] if !split || values.first.nil? || !target.nulls_last?(column, direction)
 
         attribute = target.klass.arel_table[column]
-        [rows.where(attribute.gteq(values.first)), relation.where(attribute.eq(nil))]
+        bound = descending?(direction) ? attribute.lteq(values.first) : attribute.gteq(values.first)
+        [rows.where(bound), relation.where(attribute.eq(nil))]
       end
 
       # Ranks every child of the parents, then cuts.
@@ -86,7 +89,15 @@ module GraphQL
               .order(*target.owners.map { |owner| page[owner.name].asc })
       end
 
-      def self.order_nodes(table, order) = order.map { |column, direction| table[column].public_send(direction) }
+      def self.order_nodes(table, order)
+        order.map do |column, direction|
+          direction, nulls = direction.to_s.split("_", 2)
+          node = table[column].public_send(direction)
+          nulls ? node.public_send(nulls) : node
+        end
+      end
+
+      def self.descending?(direction) = direction.start_with?("desc")
 
       def self.count(base, target)
         owners = target.owners.zip(target.owner_aliases).map { |owner, name| owner.as(name) }
@@ -121,7 +132,7 @@ module GraphQL
           return nulls_last ? nil : attribute.not_eq(nil)
         end
 
-        operator = direction == :desc ? :lt : :gt
+        operator = descending?(direction) ? :lt : :gt
         condition = attribute.public_send(or_equal ? :"#{operator}eq" : operator, value)
         nulls_last ? condition.or(attribute.eq(nil)) : condition
       end

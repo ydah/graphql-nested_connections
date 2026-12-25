@@ -19,7 +19,7 @@ module GraphQL
         @holder = reflection
         @holder = @holder.through_reflection while @holder.through_reflection?
         @klass = reflection.klass
-        @order = order
+        @order = order.map { |column, direction| [column, simplify(column, direction)] }
         @order_name = order_name
         @parent_columns = Array(@holder.join_foreign_key).map(&:to_s)
         @owner_columns = Array(@holder.join_primary_key).map(&:to_s)
@@ -169,9 +169,13 @@ module GraphQL
 
       def nullable?(column) = klass.columns_hash[column].null
 
-      # Where the database puts NULL by itself, which is where its indexes have it: PostgreSQL after every value, the
-      # others before.
-      def nulls_last?(column, direction) = nullable?(column) && (direction == :asc) == adapter.match?(/postg/i)
+      # Whether NULL comes after every value. By itself PostgreSQL takes it for the largest value, the others for the
+      # smallest.
+      def nulls_last?(column, direction)
+        return false if !nullable?(column) || direction.end_with?("nulls_first")
+
+        direction.end_with?("nulls_last") || (direction == :asc) == adapter.match?(/postg/i)
+      end
 
       # Not on MySQL, whose range scan takes "or NULL", and which sorts all NULLs of a parent in a query of their own.
       def split_nulls? = adapter.match?(/postg/i)
@@ -182,8 +186,8 @@ module GraphQL
         indexes = model.with_connection { |connection| connection.indexes(model.table_name) }
         indexes.select { |index| index.where.nil? || condition_met?(index.where) }.map do |index|
           Array(index.columns).map do |column|
-            direction = index.orders.is_a?(Hash) ? index.orders[column] : index.orders
-            [column, (direction || :asc).to_s.downcase.to_sym]
+            direction = (index.orders.is_a?(Hash) ? index.orders[column] : index.orders).to_s.downcase.tr(" ", "_")
+            [column, (direction.match?(/\A(asc|desc)/) ? direction : "asc_#{direction}".chomp("_")).to_sym]
           end
         end
       end
@@ -192,10 +196,19 @@ module GraphQL
       def wanted_index
         return if @owner_columns == Array(@holder.klass.primary_key)
 
-        [@holder.klass, holder_keys, through? ? [] : order.to_h.except(*holder_keys).to_a]
+        columns = through? ? [] : order.to_h.except(*holder_keys).to_a
+        # Only PostgreSQL has indexes with NULL anywhere else than by itself.
+        columns = columns.take_while { |_, direction| %i[asc desc].include?(direction) } unless adapter.match?(/postg/i)
+        [@holder.klass, holder_keys, columns]
       end
 
       private
+
+      # Without the place of NULL where that is the database's own, or the column has none.
+      def simplify(column, direction)
+        plain = Query.descending?(direction) ? :desc : :asc
+        nulls_last?(column, direction) == nulls_last?(column, plain) ? plain : direction
+      end
 
       # [type of the column that holds the parent's key, type of the key in the parent's own table], for every column.
       def key_types

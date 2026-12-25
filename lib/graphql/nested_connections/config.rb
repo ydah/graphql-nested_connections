@@ -6,7 +6,7 @@ module GraphQL
     # because Zeitwerk may load the GraphQL types before the models they point at.
     class Config
       CURSOR_SCOPES = %i[parent global].freeze
-      DIRECTIONS = %i[asc desc].freeze
+      DIRECTIONS = Query::REVERSE.keys.freeze
       STRATEGIES = %i[auto window lateral union].freeze
 
       PAGE_ARGUMENTS = %i[first last after before].freeze
@@ -91,10 +91,11 @@ module GraphQL
       end
 
       def normalize_direction(direction)
-        normalized = direction.to_s.downcase.to_sym
+        normalized = direction.to_s.downcase.tr(" ", "_").to_sym
         return normalized if DIRECTIONS.include?(normalized)
 
-        error!("order direction must be :asc or :desc, got #{direction.inspect}")
+        error!("order direction must be :asc or :desc, or one of these with _nulls_first or _nulls_last, " \
+               "got #{direction.inspect}")
       end
 
       def model_class
@@ -149,7 +150,7 @@ module GraphQL
 
       def full_order(klass)
         error!("#{klass.name} has no primary key") unless klass.primary_key
-        direction = order.values.last || :asc
+        direction = Query.descending?(order.values.last || :asc) ? :desc : :asc
         columns = Array(klass.primary_key).to_h { |column| [column, direction] }
         columns = order.merge(columns) { |_, given, _| given }
         columns.each_key do |column|
@@ -182,7 +183,7 @@ module GraphQL
         return if model.nil? || target.indexes.any? { |columns| covers?(columns, keys, order) }
 
         mixed = order.map(&:last).uniq.size > 1
-        columns = order.map { |column, direction| mixed && direction == :desc ? "#{column} DESC" : column }
+        columns = order.map { |column, by| mixed && by != :asc ? "#{column} #{by.to_s.upcase.tr("_", " ")}" : column }
         warn "graphql-nested_connections: #{field.path} would page faster with an index on " \
              "#{model.table_name} (#{[*keys, *columns].join(", ")})"
       end

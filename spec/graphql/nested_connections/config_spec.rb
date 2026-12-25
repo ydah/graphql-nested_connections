@@ -100,6 +100,24 @@ RSpec.describe GraphQL::NestedConnections::Config do
     expect { verify(order: { created_at: :asc }) }.not_to output.to_stderr
   end
 
+  it "asks for an index with NULL where the order has it, if the database has such indexes" do
+    postgresql = STRATEGIES.include?(:lateral)
+    default, other = %i[asc_nulls_last asc_nulls_first].rotate(postgresql ? 0 : 1)
+    expect { verify(order: { edited_at: default, id: :desc }) }
+      .to output(/index on comments \(post_id, edited_at, id DESC\)/).to_stderr
+    expectation = output(/index on comments \(post_id, edited_at ASC NULLS FIRST, id DESC\)/).to_stderr
+    expect { verify(order: { edited_at: other, id: :desc }) }
+      .public_send(*(postgresql ? [:to, expectation] : [:not_to, output.to_stderr]))
+    next unless postgresql
+
+    ActiveRecord::Base.transaction do
+      orders = { edited_at: "DESC NULLS LAST" }
+      ActiveRecord::Base.connection.add_index(:comments, %i[post_id edited_at id], name: "nulls", order: orders)
+      expect { verify(order: { edited_at: :asc_nulls_first, id: :desc }) }.not_to output.to_stderr
+      raise ActiveRecord::Rollback
+    end
+  end
+
   it "picks :window when no index leads to a parent's children" do
     post_type = schema_with(association: :unindexed).query.fields["posts"].type.unwrap
     config = post_type.nested_connection_configs[:comments][nil]

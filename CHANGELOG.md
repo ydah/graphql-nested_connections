@@ -5,6 +5,7 @@
 - `counter_cache: true` takes `totalCount` from the association's counter cache
 - `last` and `before`
 - `order:` and `orders:` take nullable columns, which raised `ConfigurationError`
+- `:desc_nulls_last` and the like in `order:` and `orders:` say where the children without a value come
 - `filter:` narrows the children by arguments that the field defines in a block. The block used to be ignored
 - `orders:` adds an `orderBy` argument with which the client chooses one of several named orders
 - `has_and_belongs_to_many`, and `has_many :through` associations that go through others
