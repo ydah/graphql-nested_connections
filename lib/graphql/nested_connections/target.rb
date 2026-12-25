@@ -116,9 +116,10 @@ module GraphQL
         end
       end
 
-      # What parent.comments would do, so that comment.post does not query for the parent again.
+      # What parent.comments would do, so that comment.post does not query for the parent again. Active Record would
+      # look the inverse up for every child, and compare a foreign key that has found the parent already.
       def link(parent, child)
-        parent.association(@reflection.name).set_inverse_instance(child) unless through?
+        child.association(inverse).target = parent if inverse
       end
 
       # The parents' keys as a query, for LATERAL to join the children to.
@@ -203,6 +204,13 @@ module GraphQL
       end
 
       private
+
+      # The name of the children's association that leads back to the parent, or nil.
+      def inverse
+        return @inverse if defined?(@inverse)
+
+        @inverse = through? ? nil : @reflection.inverse_of&.name
+      end
 
       # Without the place of NULL where that is the database's own, or the column has none.
       def simplify(column, direction)

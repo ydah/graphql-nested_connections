@@ -96,6 +96,22 @@ RSpec.describe GraphQL::NestedConnections::Loader do
     expect { expect(comment.post).to equal(posts.first) }.to make_sql_queries(0)
   end
 
+  it "leaves the children as Active Record does after post.comments" do
+    Note.create!(owner: posts.first, rank: 1)
+    state = lambda do |record|
+      record.class.reflect_on_all_associations(:belongs_to).map do |reflection|
+        association = record.association(reflection.name)
+        [reflection.name, association.loaded?, association.stale_target?, association.target, record.changes]
+      end
+    end
+    { comments: 3, clean_comments: 3, notes: 1 }.each do |name, size|
+      type = schema_with(name, Types::RecordType.connection_type, order: { id: :asc }).query.fields["posts"].type.unwrap
+      children = load(posts, config: type.nested_connection_configs[name][nil], first: 9).first.nodes
+      expect(children.size).to eq(size)
+      expect(children.map(&state)).to eq(Post.find(posts.first.id).public_send(name).sort_by(&:id).map(&state))
+    end
+  end
+
   it "reports each batch through ActiveSupport::Notifications" do
     events = []
     callback = ->(*, payload) { events << payload }

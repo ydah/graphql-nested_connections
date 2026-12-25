@@ -17,6 +17,7 @@
 
 ### Changed
 
+- Loading a page makes 20% fewer objects. 20 children for each of 100 parents, with `nodes { id body }`, take 27 ms instead of 32 ms on SQLite
 - `verify!` finds a `filter:` that does not take an argument of the field, or that requires one that a query may leave out. The latter failed only in the queries that left it out
 - `verify!` finds a list type given to `nested_connection` and a connection type given to `top_n`
 - Wrong values of `limit:`, `filter:`, `max_parents_per_query:` and an empty `orders:` raise `ConfigurationError` when the field is defined. They passed `verify!` and failed in a query

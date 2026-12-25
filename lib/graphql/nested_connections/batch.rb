@@ -79,12 +79,14 @@ module GraphQL
         names = target.owners.map { |owner| owner.name.to_s }
         # Like Active Record's own queries: the database's types are only for columns the model does not know.
         types = result.column_types.except(*target.klass.attribute_types.keys)
+        added = [Query::RANK, *target.owner_aliases]
+        owner_keys = Hash.new { |keys, values| keys[values] = target.owner_key(values) }
         result.each do |row|
-          key = target.owner_key(row.values_at(*names))
+          key = owner_keys[row.values_at(*names)]
           # The database may match a key that differs, for example in case. Like preload, that is not a child.
           next unless (parent = @parents[key])
 
-          record = target.klass.instantiate(row.except(Query::RANK, *target.owner_aliases), types)
+          record = target.klass.instantiate(row.except(*added), types)
           record.readonly! if @base.readonly_value
           record.strict_loading! if @base.strict_loading_value
           target.link(parent, record)
