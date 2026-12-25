@@ -53,10 +53,12 @@ module GraphQL
       # The same LIMIT per parent for SQLite, which has no LATERAL, and for MySQL, which sorts all of a parent's
       # children inside LATERAL and uses the index order only when the parent's key is a constant.
       def self.union(parts, target, order, limit, keys)
-        pages = keys.map do |key|
-          page = limited(parts.map { |part| target.for_parents(part, [key]) }, target, order, limit)
-          target.sqlite? ? "SELECT * FROM (#{page})" : "(#{page})" # SQLite takes no parentheses around a SELECT here
-        end
+        # Active Record takes longer to write the SQL of a page than the database to run it, so it does that once.
+        marks = target.key_marks
+        page = limited(parts.map { |part| target.for_parents(part, marks) }, target, order, limit)
+        page = target.sqlite? ? "SELECT * FROM (#{page})" : "(#{page})" # SQLite takes no parentheses around a SELECT
+        mark = Regexp.union(marks)
+        pages = target.quote_keys(keys).map { |values| page.gsub(mark, marks.zip(values).to_h) }
         limited_pages("(#{pages.join(" UNION ALL ")}) #{PAGE}", target, order)
       end
 

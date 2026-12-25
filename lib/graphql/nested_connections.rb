@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "securerandom"
 require "active_record"
 require "graphql"
 require_relative "nested_connections/version"

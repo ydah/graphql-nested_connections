@@ -62,6 +62,21 @@ RSpec.describe "composite keys" do
     end
   end
 
+  it "takes keys with characters that mean something in SQL or in a replacement" do
+    regions = ["a'b", "\\1\\0", "\\k<x>", "%s", "", "日本", "\\' OR 1=1"]
+    Shop.insert_all(regions.map { |region| { region: region, number: 1 } })
+    Sale.insert_all(regions.product([1, 2, 3]).map do |region, number|
+      { region: region, number: number, shop_number: 1, amount: number }
+    end)
+    STRATEGIES.each do |strategy|
+      schema = schema_with(:comments, Types::RecordConnection, association: :sales, max_page_size: 50, parent: Shop,
+                                                               order: { amount: :desc }, strategy: strategy)
+      pages = connections(schema, query, "first" => 2).map { |c| c["edges"].map { |edge| edge["node"]["id"] } }
+      expect(pages).to match_array(Shop.all.map { |shop| sales(shop).first(2).map { |sale| sale.id.to_s } })
+      expect(pages.map(&:size)).to all(eq(2))
+    end
+  end
+
   it "resumes at a cursor, which belongs to its own parent only" do
     create_data(Random.new(1))
     schema = schema_with(:comments, Types::RecordConnection, association: :sales, max_page_size: 50, parent: Shop,

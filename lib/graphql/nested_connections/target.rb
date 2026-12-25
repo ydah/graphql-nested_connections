@@ -82,6 +82,22 @@ module GraphQL
         relation.joins(klass.arel_table.join(pairs).on(on).join_sources)
       end
 
+      # Stand for one parent's key in the SQL of for_parents. Random, so that no value in the query can hold one.
+      def key_marks = Array.new(@owner_columns.size) { Arel.sql("__nc_key_#{SecureRandom.hex(8)}") }
+
+      # The SQL of every key's values, in place of the key marks. NULL, which equals nothing, for one that the column
+      # cannot hold.
+      def quote_keys(keys)
+        types = key_types.map(&:first)
+        @holder.klass.with_connection do |connection|
+          keys.map do |key|
+            (types.one? ? [key] : key).zip(types).map do |value, type|
+              type.serializable?(value) ? connection.quote(type.serialize(value)).to_s : "NULL"
+            end
+          end
+        end
+      end
+
       # What parent.comments would do, so that comment.post does not query for the parent again.
       def link(parent, child)
         parent.association(@reflection.name).set_inverse_instance(child) unless through?
@@ -185,7 +201,15 @@ module GraphQL
 
       def key(values) = values.one? ? values.first : values
 
-      def where_key(relation, columns, keys) = relation.where((columns.one? ? columns.first : columns) => keys)
+      # keys may be key_marks.
+      def where_key(relation, columns, keys)
+        if keys.first.is_a?(Arel::Nodes::SqlLiteral)
+          table = relation.klass.arel_table
+          return relation.where(columns.zip(keys).map { |name, mark| table[name].eq(mark) }.reduce(:and))
+        end
+
+        relation.where((columns.one? ? columns.first : columns) => keys)
+      end
 
       # The association's children with its scope and its source's.
       def scoped

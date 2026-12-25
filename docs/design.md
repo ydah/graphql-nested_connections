@@ -225,7 +225,7 @@ v0.2 で実装した形は、以下の当初の案と次の点が違う。
 
 - 親のキーは `unnest` ではなく、親のテーブルから `SELECT DISTINCT posts.id ... WHERE posts.id IN (...)` で取る。キーの型を SQL に書かずに済む。親と子が別のデータベースにあるときは使えない
 - MySQL では LATERAL を使わない。LATERAL の中では索引の順を使わず、親の子をすべて並べ替えるため、window と時間が変わらなかった（docs/benchmarks.md）。親ごとの `SELECT ... WHERE post_id = 1 ORDER BY ... LIMIT 11` を `UNION ALL` でつなぐ
-- SQLite には LATERAL がないので、MySQL と同じく `UNION ALL` でつなぐ。SQLite は `UNION ALL` の項をかっこで囲めないため、各項を `SELECT * FROM (...)` にする。つなげるのは 500 項までなので、親を 500 件ずつに分ける。gem を通した時間の中央値は次のとおり（SQLite 3.54.1、1 ページ 10 件、2026-12-24）
+- SQLite には LATERAL がないので、MySQL と同じく `UNION ALL` でつなぐ。SQLite は `UNION ALL` の項をかっこで囲めないため、各項を `SELECT * FROM (...)` にする。つなげるのは 500 項までなので、親を 500 件ずつに分ける。gem を通した時間の中央値は次のとおり（SQLite 3.54.1、1 ページ 10 件、2026-12-24。その後 union は速くなった。docs/benchmarks.md を参照）
 
   | 親 × 子 | window | union |
   |---|---|---|

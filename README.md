@@ -148,10 +148,9 @@ column.
 A `LIMIT` per parent stops after the page when an index holds the foreign key followed by the order columns, however
 many children a parent has. With 100 parents of 1,000 children each, the median was 17 ms for `:lateral` against
 505 ms for `:window` on PostgreSQL 14, and 32 ms for `:union` against 119 ms on MySQL 8.4. With 10 children each,
-`:lateral` and `:window` took about the same time, and `:union` took 0.2 ms more per parent than `:window`. On SQLite
-3.54, `:union` took 17 ms against 68 ms with 1,000 children each, and 18 ms against 14 ms with 10 each. Choose
-`strategy: :window` on MySQL and SQLite for an association whose parents all have few children. See
-[docs/benchmarks.md](docs/benchmarks.md).
+`:lateral` and `:window` took about the same time. On SQLite 3.54, `:union` took 6.3 ms against 68 ms with 1,000
+children each, and 6.4 ms against 5.0 ms with 10 each. `strategy: :window` can save a little on MySQL and SQLite for an
+association whose parents all have few children. See [docs/benchmarks.md](docs/benchmarks.md).
 
 `:auto` and `verify!` count a partial index only when the association's own scope has conditions on the columns that the
 index's condition names. If `filter:` or `scope_items` adds those conditions instead, pass `strategy: :lateral`
