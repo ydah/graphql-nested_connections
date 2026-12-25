@@ -192,11 +192,13 @@ end
 # DSL が生成するインスタンスメソッド（概略）
 def comments(lookahead:, page_arguments:)
   plan = GraphQL::NestedConnections::Planner.plan(lookahead, page_arguments, context)
-  dataload(GraphQL::NestedConnections::Source, config, plan, context, object)
+  GraphQL::NestedConnections::Source.load_later(config, object, context, plan)
 end
 ```
 
-`dataload(Source, *source_args, key)` は、最後の引数をキーとして値を読み込んで返す。Source のバッチは `source_args` の組ごとにまとまるので、設定とページ引数（first、after、totalCount の要否）が同じ親だけが 1 つのバッチになる。
+`load_later` は、`dataloader.with(Source, *source_args).request(object)` で親を登録し、結果を `GraphQL::Execution::Lazy` で返す。graphql-ruby は、登録された Source をすべて実行してから Lazy を解決する。`dataload` で待つと、親 1 件ごとにファイバーが 1 本止まる。その形では、親 1 万件でメモリが 634 MB 増えた（Lazy では 171 MB。SQLite、`nodes { id }`、各 1 回の測定、2026-12-25）。`fiber_limit` を指定したスキーマでは、その本数ずつに分かれて読み込まれ、N+1 に近い本数の SQL が出た。
+
+Source のバッチは `source_args` の組ごとにまとまるので、設定とページ引数（first、after、totalCount の要否）が同じ親だけが 1 つのバッチになる。
 
 ## 7. SQL の組み立て
 

@@ -39,7 +39,7 @@ module GraphQL
         define_method(field.method_sym) do |lookahead:, **arguments|
           chosen = context.namespace(:nested_connections)
           config, plan = chosen[[field, lookahead.ast_nodes]] ||= choose.call(lookahead, context, **arguments)
-          dataload(Source, config, plan, context, object)
+          Source.load_later(config, object, context, plan)
         end
         field
       end
@@ -59,7 +59,7 @@ module GraphQL
         end
         define_method(field.method_sym) do |**arguments|
           plan = Planner::Plan.new(first: limit, filter: config.filter_arguments(arguments))
-          dataload(Source, config, plan, context, object).nodes
+          Source.load_later(config, object, context, plan, &:nodes)
         end
         field
       end

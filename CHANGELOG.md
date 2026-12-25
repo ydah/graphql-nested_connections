@@ -16,6 +16,7 @@
 
 ### Changed
 
+- The legacy runtime no longer keeps one fiber waiting per parent. `nodes { id }` for 10,000 parents adds 171 MB of memory instead of 634 MB
 - `strategy: :union`, the default on MySQL and SQLite, writes the SQL of a page once instead of once per parent. A page of 10 for 500 parents with 10 children each takes 36 ms instead of 56 ms on SQLite
 - With `GraphQL::Dataloader::AsyncDataloader`, `Execution::Next` runs the queries of different fields at the same time, as the legacy runtime did
 - `Execution::Next` loads a field that is in several places of the query at once, and coerces its arguments once instead of twice
@@ -27,6 +28,7 @@
 
 ### Fixed
 
+- With a `fiber_limit` on `GraphQL::Dataloader`, the legacy runtime loads all parents at once. It loaded no more of them per query than the limit allows fibers, so 200 parents with a limit of 5 took 501 queries for three fields instead of 4
 - The gem needs graphql 2.6.2. In older ones, `Execution::Next` raises `NoMethodError` in place of an error such as `Invalid cursor`
 - `strategy: :auto` no longer relies on a partial index whose condition the association does not have. It read the whole child table once per parent
 - `verify!` warns when an index has the order's columns but not its directions

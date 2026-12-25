@@ -20,6 +20,16 @@ RSpec.describe GraphQL::NestedConnections::BatchSource do
     expect(results).to all(eq("all" => [[["p0-1"]], [["p1-1"]], [["p2-1"]]], "one" => [[["p1-1"]]]))
   end
 
+  it "loads more parents at once than the dataloader may have fibers" do
+    12.times { |i| Post.create!(title: "more#{i}") }
+    schema = schema_with
+    schema.use(GraphQL::Dataloader, fiber_limit: 4)
+    query = "{ posts { comments(first: 1) { nodes { body } } } }"
+    %i[execute execute_next].each do |run|
+      expect { schema.public_send(run, query) }.to make_sql_queries(2)
+    end
+  end
+
   it "loads without a dataloader" do
     with_dataloader = schema_with
     schema = Class.new(GraphQL::Schema) do

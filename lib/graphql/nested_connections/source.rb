@@ -5,6 +5,13 @@ module GraphQL
     # The legacy runtime calls fields one parent at a time; this gathers them into the same batch Loader takes.
     # Parents batch together only when the field config and the plan (first, after, totalCount, filter) match.
     class Source < GraphQL::Dataloader::Source
+      # Loading at once would block one fiber per parent. The runtime resolves a lazy value after the sources have run.
+      def self.load_later(config, parent, context, plan, &)
+        request = context.dataloader.with(self, config, plan, context).request(parent)
+        lazy = GraphQL::Execution::Lazy.new { request.load }
+        block_given? ? lazy.then(&) : lazy
+      end
+
       def initialize(config, plan, context)
         super()
         @config = config
