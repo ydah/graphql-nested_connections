@@ -223,6 +223,17 @@ returned connection object. Instead, the node type's `scope_items` is applied to
 built, so it filters both the page and the count. It must return an `ActiveRecord::Relation`. Each node's
 `authorized?` still runs as usual.
 
+### Operations that share a dataloader
+
+The operations of a `multiplex` share a dataloader, and load the same field with the same arguments together: ten
+queries for the comments of a post each take one page query, not ten. A field with a `filter:`, or whose node type
+defines `scope_items`, loads apart for each operation, because these may depend on the viewer. So does a mutation, which
+has to see its own changes.
+
+[graphql-transport](https://github.com/ydah/graphql-transport) shares one in a batch (`max_batch_size:`), and between
+the subscribers of an event with `shared_dataloader: true`. With the latter, the scope of the association and the
+model's `default_scope` must not depend on the viewer either, for example through `Current.user`.
+
 ### Checking the configuration
 
 Associations are reflected on first use, since Zeitwerk may load types before models. To catch mistakes at boot or

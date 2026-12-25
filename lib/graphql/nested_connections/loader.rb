@@ -30,7 +30,7 @@ module GraphQL
         keys.map do |key|
           next GraphQL::ExecutionError.new("Cursor belongs to another parent") if foreign_cursor?(owners, key)
 
-          PreloadedConnection.new(batch, key)
+          PreloadedConnection.new(batch, key, context)
         end
       end
 

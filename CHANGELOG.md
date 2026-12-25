@@ -17,6 +17,7 @@
 
 ### Changed
 
+- The operations of a `multiplex` load a field together, unless it has a `filter:` or its node type defines `scope_items`. Five operations that select the comments and their `totalCount` run 2 queries for them instead of 10
 - `verify!` finds a schema without `use GraphQL::Dataloader`, in which every query of these fields failed on the legacy runtime
 - Loading a page makes 20% fewer objects. 20 children for each of 100 parents, with `nodes { id body }`, take 27 ms instead of 32 ms on SQLite
 - `verify!` finds a `filter:` that does not take an argument of the field, or that requires one that a query may leave out. The latter failed only in the queries that left it out
@@ -35,6 +36,7 @@
 
 ### Fixed
 
+- With `Execution::Next`, an error such as `Cursor belongs to another parent` is reported for every alias of a field, each with its own path and location. Only the last alias with the same arguments was reported, at the location of the first
 - `order:` refuses `ENUM` and `SET` columns of MySQL with a `ConfigurationError`. MySQL sorts them by position but compares them with a cursor by their text, so pages repeated or skipped rows
 - Parents loaded without their primary key, as with `Post.select(:title)`, raise `ConfigurationError`. They looked like parents without children
 - `order: :created_at` raises a `ConfigurationError` that shows the form it takes, in place of a `NoMethodError`

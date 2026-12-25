@@ -10,11 +10,15 @@ module GraphQL
         def count(*) = size
       end
 
-      def initialize(batch, parent_key)
-        super(nil, context: batch.context)
+      def initialize(batch, parent_key, context)
+        super(nil, context: context)
         @batch = batch
         @parent_key = parent_key
       end
+
+      # Another operation gets a connection of its own, because graphql-ruby and the application's types find the
+      # context, the arguments and the parent in it.
+      def for(context) = context.equal?(self.context) ? self : PreloadedConnection.new(@batch, @parent_key, context)
 
       def items = Items.new(connection: self)
       def nodes = page[0]

@@ -5,7 +5,7 @@ module GraphQL
     # The pages and counts of one field for a batch of parents. Both load once for the whole batch, when first asked
     # for, so what the query does not select costs nothing.
     class Batch
-      attr_reader :target, :context
+      attr_reader :target
 
       def initialize(config, target, plan, cursors, parents, context)
         @config = config
@@ -106,10 +106,9 @@ module GraphQL
       end
 
       def base_relation
-        node_type = @config.field.type.unwrap
-        node_type = node_type.node_type if node_type.respond_to?(:node_type)
+        node_type = @config.node_type
         children = target.relation
-        scoped = node_type.scope_items(@config.filter(children, @plan.filter, context), context)
+        scoped = node_type.scope_items(@config.filter(children, @plan.filter, @context), @context)
         unless scoped.is_a?(ActiveRecord::Relation)
           raise ConfigurationError, "#{node_type.graphql_name}.scope_items must return an ActiveRecord::Relation"
         end

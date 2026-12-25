@@ -48,6 +48,18 @@ module GraphQL
 
       def counter_cache? = @counter_cache
 
+      def node_type
+        type = field.type.unwrap
+        type.respond_to?(:node_type) ? type.node_type : type
+      end
+
+      # Whether every operation gets the same children, because neither filter: nor scope_items sees its context.
+      def context_free?
+        return @context_free if defined?(@context_free)
+
+        @context_free = @filter.nil? && node_type.method(:scope_items).owner == GraphQL::Schema::Member::Scoped
+      end
+
       # :window, :lateral or :union.
       def strategy(target) = @strategy == :auto ? target.best_strategy : @strategy
 
