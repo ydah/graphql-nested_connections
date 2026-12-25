@@ -177,6 +177,13 @@ many children a parent has. With 100 parents of 1,000 children each, the median 
 children each, and 6.4 ms against 5.0 ms with 10 each. `strategy: :window` can save a little on MySQL and SQLite for an
 association whose parents all have few children. See [docs/benchmarks.md](docs/benchmarks.md).
 
+For `through:`, `strategy: :union` pays off when parents have thousands of children and an index of the child table
+starts with the order columns. The database can then read the children in order and stop once it has a page. With 20
+parents of 20,000 children each, a page took 6 ms against 255 ms for `:window` on PostgreSQL 14, 12 ms against 940 ms on
+MySQL 8.4, and 75 ms against 281 ms on SQLite 3.54. Measure it with your data before you use it on PostgreSQL. When a
+parent's children all came last in the order, PostgreSQL read most of the index first and took 799 ms against 21 ms with
+1,000 children each. This is why `:auto` stays with `:window`.
+
 `:auto` and `verify!` count a partial index only when the association's own scope has conditions on the columns that the
 index's condition names. If `filter:` or `scope_items` adds those conditions instead, pass `strategy: :lateral`
 or `:union`.
@@ -252,7 +259,7 @@ MariaDB is not supported.
 - Active Record drops the host part of an `inet` such as `10.0.0.1/8`, so paging by such a column can repeat or skip
   rows. Addresses without a netmask are fine. Paging past the time `24:00:00` on PostgreSQL is an `Invalid cursor`.
 - For `through:`, the page query reads every child of the loaded parents before cutting each page, so it slows down with
-  the number of children per parent.
+  the number of children per parent. [`strategy: :union`](#strategies) can avoid that.
 
 ## Development
 

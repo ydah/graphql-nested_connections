@@ -92,9 +92,8 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
       "nodes" => connection.nodes.map { |record| { "id" => record.id.to_s } } }
   end
 
-  cases = orders.keys.product([:window])
-  cases += %i[comments clean_comments notes].product(STRATEGIES.drop(1))
-  cases << %i[tags union] if STRATEGIES.include?(:union)
+  cases = orders.keys.product(%i[window union])
+  cases += %i[comments clean_comments notes].product(%i[lateral]) if STRATEGIES.include?(:lateral)
 
   cases.each do |association, strategy|
     it "matches for #{association} with #{strategy} in 200 random cases (seed #{seed})" do

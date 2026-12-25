@@ -55,17 +55,18 @@ module GraphQL
       def self.union(parts, target, order, limit, keys)
         # Active Record takes longer to write the SQL of a page than the database to run it, so it does that once.
         marks = target.key_marks
-        page = limited(parts.map { |part| target.for_parents(part, marks) }, target, order, limit)
+        owners = target.through? ? marks.zip(target.owner_aliases).map { |mark, name| mark.as(name) } : []
+        page = limited(parts.map { |part| target.for_parent(part, marks) }, target, order, limit, owners)
         page = target.sqlite? ? "SELECT * FROM (#{page})" : "(#{page})" # SQLite takes no parentheses around a SELECT
         mark = Regexp.union(marks)
         pages = target.quote_keys(keys).map { |values| page.gsub(mark, marks.zip(values).to_h) }
         limited_pages("(#{pages.join(" UNION ALL ")}) #{PAGE}", target, order)
       end
 
-      def self.limited(parts, target, order, limit)
+      def self.limited(parts, target, order, limit, owners = [])
         table = target.klass.arel_table
         pages = parts.map do |part|
-          part.select([table[Arel.star], *(target.owners if target.through?)])
+          part.select(table[Arel.star], *owners)
               .order(*order_nodes(table, order)).limit(limit).to_sql
         end
         return pages.first if pages.one?

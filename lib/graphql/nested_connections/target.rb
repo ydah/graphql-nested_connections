@@ -89,7 +89,18 @@ module GraphQL
         relation.joins(klass.arel_table.join(pairs).on(on).join_sources)
       end
 
-      # Stand for one parent's key in the SQL of for_parents. Random, so that no value in the query can hold one.
+      # The children of the one parent that the key marks stand for. IN lets the database choose: read the parent's
+      # children and sort them, or read all children in order and stop when enough of them are the parent's.
+      def for_parent(relation, marks)
+        return where_key(relation, @owner_columns, marks) unless through?
+
+        pairs = pairs(marks)
+        links = pairs.distinct(false).reselect(*pairs.select_values.drop(marks.size))
+        columns = Arel::Nodes::Grouping.new(link_columns.map { |name| klass.arel_table[name] })
+        relation.where(Arel::Nodes::In.new(columns, links.arel.ast))
+      end
+
+      # Stand for one parent's key in the SQL of for_parent. Random, so that no value in the query can hold one.
       def key_marks = Array.new(@owner_columns.size) { Arel.sql("__nc_key_#{SecureRandom.hex(8)}") }
 
       # The SQL of every key's values, in place of the key marks. NULL, which equals nothing, for one that the column
@@ -163,7 +174,7 @@ module GraphQL
       def nulls_last?(column, direction) = nullable?(column) && (direction == :asc) == adapter.match?(/postg/i)
 
       # Not on MySQL, whose range scan takes "or NULL", and which sorts all NULLs of a parent in a query of their own.
-      def split_nulls? = !through? && adapter.match?(/postg/i)
+      def split_nulls? = adapter.match?(/postg/i)
 
       # [[column, direction], ...] of every index that the queries can use.
       def indexes
