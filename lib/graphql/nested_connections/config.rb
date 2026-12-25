@@ -20,6 +20,10 @@ module GraphQL
         error!("strategy must be one of #{STRATEGIES}") unless STRATEGIES.include?(strategy)
         error!("cursor_scope must be one of #{CURSOR_SCOPES}") unless CURSOR_SCOPES.include?(cursor_scope)
         error!("order must be a Hash, such as { created_at: :desc }, got #{order.inspect}") unless order.is_a?(Hash)
+        error!("filter must be callable, got #{filter.inspect}") unless filter.nil? || filter.respond_to?(:call)
+        unless max_parents_per_query.is_a?(Integer) && max_parents_per_query.positive?
+          error!("max_parents_per_query must be a positive Integer, got #{max_parents_per_query.inspect}")
+        end
         @association = association
         @order = order.to_h { |column, direction| [column.to_s, normalize_direction(direction)] }
         @model = model

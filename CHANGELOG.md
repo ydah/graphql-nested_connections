@@ -16,6 +16,7 @@
 
 ### Changed
 
+- Wrong values of `limit:`, `filter:`, `max_parents_per_query:` and an empty `orders:` raise `ConfigurationError` when the field is defined. They passed `verify!` and failed in a query
 - `strategy: :union` lets the database stop early for a `has_many :through` as well. With 20 parents of 20,000 children each and an index on the order, a page takes 6 ms instead of 277 ms on PostgreSQL, and 12 ms instead of 520 ms on MySQL. On SQLite, which does not stop early, it takes 75 ms instead of 53 ms
 - The legacy runtime no longer keeps one fiber waiting per parent. `nodes { id }` for 10,000 parents adds 171 MB of memory instead of 634 MB
 - `strategy: :union`, the default on MySQL and SQLite, writes the SQL of a page once instead of once per parent. A page of 10 for 500 parents with 10 children each takes 36 ms instead of 56 ms on SQLite

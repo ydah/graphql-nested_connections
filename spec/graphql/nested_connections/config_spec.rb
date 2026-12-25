@@ -54,6 +54,17 @@ RSpec.describe GraphQL::NestedConnections::Config do
     expect { schema_with(order: :created_at) }.to raise_error(error, /order must be a Hash.*got :created_at/)
   end
 
+  it "rejects values that would only fail in a query" do
+    { filter: :rank, max_parents_per_query: 0, limit: "3" }.each do |name, value|
+      expect do
+        schema_with(name => value)
+      end.to raise_error(error, /Post.comments: #{name} must be .*got #{value.inspect}/)
+    end
+    [-1, 1.5, nil].each { |limit| expect { schema_with(limit: limit) }.to raise_error(error, /limit must be/) }
+    expect { schema_with(limit: 0) }.not_to raise_error
+    expect { schema_with(order: {}, orders: {}) }.to raise_error(error, /orders: has no order/)
+  end
+
   it "rejects an unknown cursor_scope" do
     expect { verify(cursor_scope: :everywhere) }.to raise_error(error, /cursor_scope must be one of/)
   end

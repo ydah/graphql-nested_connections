@@ -13,6 +13,7 @@ module GraphQL
                             max_parents_per_query: 1000, strategy: :auto, filter: nil, counter_cache: false,
                             extras: [], connection_extension: field_class.connection_extension, **, &)
         raise ConfigurationError, "#{graphql_name}.#{name}: pass order: or orders:, not both" if orders && order.any?
+        raise ConfigurationError, "#{graphql_name}.#{name}: orders: has no order" if orders && orders.empty?
 
         batch_method = :"__nc_#{name}"
         connection_extension = Class.new(connection_extension) { include Planner::PageArguments }
@@ -46,6 +47,10 @@ module GraphQL
 
       def top_n(name, type, limit:, association: name, order: {}, model: nil, max_parents_per_query: 1000,
                 strategy: :auto, filter: nil, **, &)
+        unless limit.is_a?(Integer) && !limit.negative?
+          raise ConfigurationError, "#{graphql_name}.#{name}: limit must be an Integer, 0 or more, got #{limit.inspect}"
+        end
+
         batch_method = :"__nc_#{name}"
         field = field(name, type, resolve_batch: batch_method, scope: false, **, &)
         config = Config.new(field: field, association: association, order: order, model: model, cursor_scope: :parent,
