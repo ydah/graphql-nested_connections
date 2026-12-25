@@ -34,10 +34,10 @@ RSpec.describe GraphQL::NestedConnections::CursorCodec do
     [Base64.urlsafe_encode64("{"), "not JSON"],
     [Base64.urlsafe_encode64("{}"), "not an array"],
     [nil, "a different version"],
-    [nil, "the wrong number of values"],
+    [nil, "too few values"],
+    [nil, "too many values"],
     [nil, "an uncastable value"],
     [nil, "a number too large for its column"],
-    [nil, "a string with a NUL character"],
     [nil, "null for a column that is NOT NULL"]
   ].each_with_index do |(cursor, description), index|
     it "rejects a cursor that is #{description}" do
@@ -45,9 +45,9 @@ RSpec.describe GraphQL::NestedConnections::CursorCodec do
         nil, nil, nil,
         encode_raw(["nc0", 1, "2026-01-01T00:00:00.000000Z", 1]),
         encode_raw(["nc1", 1, 1]),
+        encode_raw(["nc1", 1, "2026-01-01T00:00:00.000000Z", 1, 1]),
         encode_raw(["nc1", 1, "not a time", 1]),
         encode_raw(["nc1", 1, "2026-01-01T00:00:00.000000Z", 10**30]),
-        encode_raw(["nc1", 1, "2026-01-01T00:00:00.000000Z\0", 1]),
         encode_raw(["nc1", 1, nil, 1])
       ][index]
       expect { codec.decode(context, cursor, target) }.to raise_error(GraphQL::ExecutionError, "Invalid cursor")
@@ -59,6 +59,24 @@ RSpec.describe GraphQL::NestedConnections::CursorCodec do
       expect { codec.decode(context, encode_raw(["nc1", 1, value, 1]), target) }
         .to raise_error(GraphQL::ExecutionError, "Invalid cursor"), value.inspect
     end
+  end
+
+  it "rejects a string with a NUL character, which PostgreSQL does not take" do
+    by_body = schema_with(order: { body: :asc }).query.fields["posts"].type.unwrap
+                                                .nested_connection_configs[:comments][nil].target(Post)
+    expect(codec.decode(context, encode_raw(["nc1", 1, "a", 2]), by_body).values).to eq(["a", 2])
+    expect { codec.decode(context, encode_raw(["nc1", 1, "a\0", 2]), by_body) }
+      .to raise_error(GraphQL::ExecutionError, "Invalid cursor")
+  end
+
+  it "tells the keys of different parents apart, whatever their type, after a way through JSON" do
+    time = Time.utc(2026, 1, 1, 0, 0, 0, 123_456r)
+    keys = [1, "é", "\xFF\x00".b, "\xFF\x01".b, time, time + 0.000001r, Date.new(2026, 1, 1), Date.new(2026, 1, 2),
+            BigDecimal("1.5"), ["a", Date.new(2026, 1, 1)], ["a", Date.new(2026, 1, 2)]]
+    portable = keys.map { |key| codec.portable(key) }
+    expect(JSON.parse(JSON.dump(portable))).to eq(portable)
+    expect(portable.uniq.size).to eq(keys.size)
+    expect(codec.portable(time.in_time_zone("Asia/Tokyo"))).to eq(codec.portable(time))
   end
 
   it "takes null only as null for a nullable column" do

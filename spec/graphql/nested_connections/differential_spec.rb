@@ -22,6 +22,7 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
     comment_notes: { rank: :asc },
     top_comment_notes: { rank: :desc },
     linked_posts: { id: :desc },
+    linking_posts: { id: :asc },
     labels: { name: :desc },
     # Through more than one association.
     tag_notes: { rank: :asc },

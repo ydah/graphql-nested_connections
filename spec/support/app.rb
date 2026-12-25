@@ -125,6 +125,8 @@ class Post < ActiveRecord::Base
   has_many :label_notes, through: :labels, source: :notes
   has_many :links
   has_many :linked_posts, through: :links, source: :subject, source_type: "Post"
+  has_many :links_here, as: :subject, class_name: "Link"
+  has_many :linking_posts, through: :links_here, source: :post
   has_many :counted_comments, class_name: "Comment", counter_cache: :counted_comments_count
   has_many :alerts
   has_many :open_alerts, -> { where(closed_at: nil) }, class_name: "Alert"

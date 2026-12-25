@@ -28,6 +28,10 @@ RSpec.describe "counter_cache:" do
     expect(counts(counted, "{ totalCount }", sql_queries: 1)).to eq([70, 80, 90])
   end
 
+  it "counts the children unless the field asks for the column" do
+    expect(counts(schema_with(association: :counted_comments), "{ totalCount }", sql_queries: 2)).to eq([3, 3, 3])
+  end
+
   it "trusts a page with all children more than the column" do
     expect(counts(counted, "{ totalCount nodes { body } }", sql_queries: 2)).to eq([3, 3, 3])
   end
