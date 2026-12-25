@@ -219,8 +219,8 @@ GraphQL::NestedConnections.verify!(AppSchema)
 ```
 
 It raises `GraphQL::NestedConnections::ConfigurationError` for a missing association, an association that is not a
-`has_many`, a scope that takes the parent as an argument, a missing order column, or a field with
-no page size. It warns when the child table has no index on the foreign key followed by the order columns, in the
+`has_many`, a scope that takes the parent as an argument, a missing order column, a `filter:` whose keywords do not fit
+the arguments of the field, or a field with no page size. It warns when the child table has no index on the foreign key followed by the order columns, in the
 order's directions or all of them reversed (for `through:`, when the through table has none on its foreign key), such as:
 
 ```ruby

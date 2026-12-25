@@ -17,6 +17,8 @@
 
 ### Changed
 
+- `verify!` finds a `filter:` that does not take an argument of the field, or that requires one that a query may leave out. The latter failed only in the queries that left it out
+- `verify!` finds a list type given to `nested_connection` and a connection type given to `top_n`
 - Wrong values of `limit:`, `filter:`, `max_parents_per_query:` and an empty `orders:` raise `ConfigurationError` when the field is defined. They passed `verify!` and failed in a query
 - `strategy: :union` lets the database stop early for a `has_many :through` as well. With 20 parents of 20,000 children each and an index on the order, a page takes 6 ms instead of 277 ms on PostgreSQL, and 12 ms instead of 520 ms on MySQL. On SQLite, which does not stop early, it takes 75 ms instead of 53 ms
 - The legacy runtime no longer keeps one fiber waiting per parent. `nodes { id }` for 10,000 parents adds 171 MB of memory instead of 634 MB

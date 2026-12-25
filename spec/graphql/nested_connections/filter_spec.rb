@@ -98,4 +98,39 @@ RSpec.describe "filter: of a nested connection" do
     expect { empty.execute_next("{ posts { comments { totalCount } } }") }
       .to raise_error(error, /filter: must return an ActiveRecord::Relation/)
   end
+
+  describe "verify!" do
+    def verify(filter, **argument)
+      options = { required: false, **argument }
+      schema = schema_with(filter: filter) { argument(:spam, GraphQL::Types::Boolean, **options) }
+      GraphQL::NestedConnections.verify!(schema)
+    end
+
+    it "finds a filter that does not take the arguments of the field" do
+      none = Class.new { def call(comments, _context) = comments }.new
+      [->(comments, _context) { comments }, ->(comments, _context, spma: nil) { spma ? nil : comments }, none]
+        .each { |filter| expect { verify(filter) }.to raise_error(error, /does not take the arguments \[:spam\]/) }
+
+      one = Class.new { def call(comments, _context, spam: nil) = comments.where(spam: spam) }.new
+      [by_spam, ->(comments, _context, **) { comments }, ->(comments, _context, _arguments = {}) { comments }, one]
+        .each { |filter| expect { verify(filter) }.not_to raise_error }
+    end
+
+    it "finds a filter that fails when the query leaves out an argument" do
+      filter = ->(comments, _context, spam:) { comments.where(spam: spam) }
+      expect { verify(filter) }.to raise_error(error, /needs a default for \[:spam\]/)
+      [{ required: true }, { required: :nullable }, { default_value: false }].each do |argument|
+        expect { verify(filter, **argument) }.not_to raise_error
+      end
+    end
+
+    it "finds a type that does not suit the field" do
+      list = schema_with(:comments, [Types::CommentType])
+      expect { GraphQL::NestedConnections.verify!(list) }.to raise_error(error, /use top_n for a list/)
+      connection = schema_with(limit: 1)
+      expect { GraphQL::NestedConnections.verify!(connection) }.to raise_error(error, /use nested_connection for a/)
+      expect { connection.execute_next("{ posts { comments { totalCount } } }") }
+        .to raise_error(error, /use nested_connection for a/)
+    end
+  end
 end

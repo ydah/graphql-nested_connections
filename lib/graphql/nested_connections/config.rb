@@ -63,11 +63,14 @@ module GraphQL
         return relation unless @filter
 
         filtered = @filter.call(relation, context, **arguments)
-        filtered.is_a?(ActiveRecord::Relation) ? filtered : error!("filter: must return an ActiveRecord::Relation")
+        return filtered if filtered.is_a?(ActiveRecord::Relation)
+
+        error!("filter: must return an ActiveRecord::Relation, got #{filtered.class}")
       end
 
       def verify!(schema)
         verify_filter!
+        verify_filter_keywords! if @filter
         target = target(model_class)
         Planner.page_size(field, nil, schema) unless limit
         warn_missing_index(target)
@@ -78,6 +81,7 @@ module GraphQL
       # Every argument that the gem did not add itself.
       def filter_argument_names
         @filter_argument_names ||= begin
+          verify_type!
           own = limit ? [] : PAGE_ARGUMENTS
           own += [:order_by] if @order_name
           field.all_argument_definitions.map(&:keyword) - own
@@ -88,6 +92,39 @@ module GraphQL
         return if @filter || filter_argument_names.empty?
 
         error!("the arguments #{filter_argument_names} need a filter:")
+      end
+
+      def verify_type!
+        return if field.type.list? == !limit.nil?
+
+        error!("top_n returns a list, use nested_connection for a connection type") if limit
+        error!("nested_connection returns a connection type, use top_n for a list")
+      end
+
+      # Without this, a filter that requires an optional argument fails only when a client leaves the argument out.
+      def verify_filter_keywords!
+        parameters = (@filter.is_a?(Proc) ? @filter : @filter.method(:call)).parameters.group_by(&:first)
+        parameters.transform_values! { |pairs| pairs.map(&:last) }
+        required, optional = parameters.values_at(:keyreq, :key).map(&:to_a)
+        unknown = filter_argument_names - required - optional
+        if unknown.any? && !parameters.key?(:keyrest) && !hash_argument?(parameters)
+          error!("filter: does not take the arguments #{unknown}")
+        end
+        missing = required - given_argument_names
+        error!("filter: needs a default for #{missing}, which a query may leave out") if missing.any?
+      end
+
+      # A filter without keywords gets the arguments as a Hash.
+      def hash_argument?(parameters)
+        !parameters.key?(:key) && !parameters.key?(:keyreq) &&
+          (parameters.key?(:rest) || parameters.values_at(:req, :opt).sum { |names| names.to_a.size } > 2)
+      end
+
+      # A validator of the field can require arguments that are optional in the schema.
+      def given_argument_names
+        arguments = field.all_argument_definitions
+        arguments = arguments.select { |arg| arg.type.non_null? || arg.default_value? } if field.validators.empty?
+        arguments.map(&:keyword)
       end
 
       def normalize_direction(direction)
