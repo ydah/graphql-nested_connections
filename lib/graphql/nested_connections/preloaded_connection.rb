@@ -33,7 +33,7 @@ module GraphQL
 
       # As Active Record's, over all children and not only the page. The sum of none is 0, and the others are nil.
       def aggregate(operation, column)
-        @batch.aggregates(operation, column).fetch(@parent_key) { 0 if operation == :sum }
+        @batch.aggregates(operation, column).fetch(@parent_key) { @batch.target.empty_sum(column) if operation == :sum }
       end
 
       private

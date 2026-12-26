@@ -16,6 +16,7 @@ module GraphQL
         @context = context
         @base = base_relation
         @loaded = {}
+        @errors = {}
         @locks = Hash.new { |locks, name| locks[name] = Mutex.new }
       end
 
@@ -53,7 +54,9 @@ module GraphQL
             # Active Record would join the associations of includes, and cast the keys if it knew their columns.
             owners = target.owners.map { |owner| Arel.sql(Arel::Nodes::Grouping.new(owner).to_sql(target.klass)) }
             children = target.for_parents(@base, keys).unscope(:includes, :preload).group(*owners)
-            children.calculate(operation, column).each { |key, value| values[target.owner_key(Array(key))] = value }
+            children.calculate(operation, column).each do |key, value|
+              values[target.owner_key(Array.wrap(key), decoded: true)] = value
+            end
           end
         end
       end
@@ -74,8 +77,18 @@ module GraphQL
 
       private
 
-      # With AsyncDataloader, the fields of other parents run while the first one waits for the database.
-      def once(name) = @locks[name].synchronize { @loaded.fetch(name) { @loaded[name] = yield } }
+      # With AsyncDataloader, the fields of other parents run while the first one waits for the database. A failed query
+      # would fail for them too, perhaps after a long time. graphql-ruby changes the errors it rescues.
+      def once(name)
+        @locks[name].synchronize do
+          raise @errors[name].dup if @errors.key?(name)
+
+          @loaded.fetch(name) { @loaded[name] = yield }
+        rescue StandardError => e
+          @errors[name] ||= e
+          raise
+        end
+      end
 
       def slices(keys, strategy = nil)
         keys.each_slice([@config.max_parents_per_query, target.max_parents(strategy)].compact.min)

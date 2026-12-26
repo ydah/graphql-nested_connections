@@ -68,6 +68,63 @@ RSpec.describe "Aggregates over the items of a connection" do
     expect(values(schema, "toys", "{ price }")).to eq([[3.0]])
   end
 
+  it "gives the sum of no children the type that Active Record gives it" do
+    animal = Animal.create!
+    columns = [:price, "price", "toys.price", :status, :id, Arel.sql("price + 1")]
+    columns.each do |column|
+      type = connection_type({})
+      sums = []
+      type.field :total, Integer, resolve_legacy_instance_method: true
+      type.define_method(:total) { sums << object.items.sum(column) and 0 }
+      values(schema_with(:toys, type, order: { id: :asc }, parent: Animal), "toys", "{ total }")
+      expect(sums.map { |sum| [sum.class, sum] }.uniq).to eq([animal.toys.sum(column)].map { |sum| [sum.class, sum] })
+    end
+  end
+
+  describe "with a time or a binary key" do
+    before(:context) do
+      ActiveRecord::Base.lease_connection.create_table(:keyed, force: true) do |t|
+        t.datetime :time_key, precision: 6
+        t.binary :binary_key, limit: 20
+        t.integer :score
+      end
+    end
+
+    after(:context) { ActiveRecord::Base.lease_connection.drop_table(:keyed) }
+
+    it "finds the parents" do
+      keyed = stub_const("Keyed", Class.new(ActiveRecord::Base) { self.table_name = "keyed" })
+      %i[time_key binary_key].each do |key|
+        keyed.has_many :"by_#{key}", class_name: "Keyed", foreign_key: key, primary_key: key
+      end
+      2.times do |i|
+        keyed.create!(time_key: Time.utc(2024, 1, 1 + i), binary_key: "k\x00\xff\\1#{i}".b, score: i + 1)
+      end
+      %i[by_time_key by_binary_key].each do |name|
+        schema = schema_with(name, connection_type(sum: %i[sum score]), order: { id: :asc }, parent: keyed)
+        expect(values(schema, name.to_s.camelize(:lower), "{ sum }")).to eq([[1], [2]])
+      end
+    end
+  end
+
+  it "does not repeat a failed query for every parent" do
+    Array.new(3) { create_post(1) }
+    schema = schema_with(:comments, connection_type(sum: [:sum, Arel.sql("missing")]))
+    schema.rescue_from(ActiveRecord::StatementInvalid) { raise GraphQL::ExecutionError, "failed" }
+    %i[execute execute_next].each do |execute|
+      failed = 0
+      count = ->(event) { failed += 1 if event.payload[:exception] }
+      result = ActiveSupport::Notifications.subscribed(count, "sql.active_record") do
+        Post.transaction(requires_new: true) do
+          @result = schema.public_send(execute, "{ posts { comments { sum } } }").to_h
+          raise ActiveRecord::Rollback
+        end
+        @result
+      end
+      expect([failed, result["errors"].map { |error| error["message"] }.uniq]).to eq([1, ["failed"]])
+    end
+  end
+
   it "finds the parents by keys of several columns, and in slices" do
     shops = [["eu", 1], ["eu", 2], ["us", 1]].map { |region, number| Shop.create!(region: region, number: number) }
     shops.each_with_index { |shop, i| 2.times { |n| shop.sales.create!(number: (i * 10) + n, amount: i + n) } }

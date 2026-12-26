@@ -51,11 +51,20 @@ module GraphQL
 
       # The key of the parent a row belongs to, from the owner columns' values as the database returned them. The column
       # may have another type than the parent's key, as a polymorphic id that is a string.
-      def owner_key(values)
+      # Active Record's calculations have decoded the values already on some databases, and a binary one must not be
+      # decoded twice.
+      def owner_key(values, decoded: false)
         key(values.zip(key_types).map do |value, (type, parent_type)|
-          value = type.deserialize(value)
+          value = type.deserialize(decoded ? type.serialize(value) : value)
           type == parent_type ? value : parent_type.cast(value)
         end)
+      end
+
+      # What Active Record gives for the sum of no children: 0 as the column's type has it, or 0 for an SQL expression.
+      def empty_sum(column)
+        type = klass.type_for_attribute(column.to_s.split(".").last)
+        type = type.subtype if type.is_a?(ActiveRecord::Enum::EnumType)
+        type.deserialize(0)
       end
 
       # The parent's column that Active Record's own post.comments.size reads, or nil.
