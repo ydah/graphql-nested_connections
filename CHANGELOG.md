@@ -4,6 +4,7 @@
 
 - A `filter:` that does not take the children and the context raises a `ConfigurationError` when the field is defined
 - RBS signatures of the public API, with which Steep finds a misspelled strategy or direction
+- `max_count: 1000` lets the database stop counting for `totalCount` after 1,000 children of a parent
 - `counter_cache: true` takes `totalCount` from the association's counter cache
 - `last` and `before`
 - `order:` and `orders:` take nullable columns, which raised `ConfigurationError`

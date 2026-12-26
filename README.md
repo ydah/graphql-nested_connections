@@ -113,6 +113,7 @@ end
 | `filter:` | none | Narrows the children by arguments of your own; see [Filtering by arguments](#filtering-by-arguments) |
 | `cursor_scope:` | `:parent` | `:parent` applies an `after` cursor only to the parent it came from and returns an error for the others. `:global` applies it to every parent |
 | `counter_cache:` | `false` | `true` takes `totalCount` from the association's counter cache; see [Counting many children](#counting-many-children) |
+| `max_count:` | `nil` | `totalCount` counts no further than this number; see [Counting many children](#counting-many-children) |
 | `strategy:` | `:auto` | How the page query cuts each parent's page; see [Strategies](#strategies) |
 | `max_parents_per_query:` | `1000` | Parents per `IN (...)` list; larger batches run one page query (and one count query) per slice |
 | `model:` | the model named like the type | The parent model, used only by `verify!` when the type's GraphQL name differs from the model's name |
@@ -208,6 +209,14 @@ pass `counter_cache: true` to read that column of the parent instead. The counts
 Like `post.comments.size`, this returns what the column held when the parent was loaded. The children are still counted
 when `filter:` or `scope_items` returns another relation than it was given, and when the parent was loaded without the
 column.
+
+Where a number such as "1000+" is enough, pass `max_count: 1000`. `totalCount` is then at most 1000, which means 1000 or
+more. Say so in the field's description, because the client cannot tell. With the strategies `:lateral` and `:union`, the
+database stops counting there. With 20 parents of 20,000 children each and a limit of 1,000, the median fell from 20 ms to
+2.5 ms on PostgreSQL 14 and from 9.6 ms to 1.7 ms on SQLite 3.54. For the children that a `filter:` on a column outside the
+index leaves, it fell from 122 ms to 5.4 ms on SQLite, but only from 19 ms to 16 ms on PostgreSQL. With few children, it
+does not save anything. With `:window`, which `:auto` chooses without a suitable index and for `through:`, the database
+still counts all children.
 
 ### Strategies
 

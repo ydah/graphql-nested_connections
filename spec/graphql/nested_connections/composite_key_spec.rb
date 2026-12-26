@@ -70,7 +70,9 @@ RSpec.describe "composite keys" do
     end)
     STRATEGIES.each do |strategy|
       schema = schema_with(:comments, Types::RecordConnection, association: :sales, max_page_size: 50, parent: Shop,
-                                                               order: { amount: :desc }, strategy: strategy)
+                                                               order: { amount: :desc }, strategy: strategy,
+                                                               max_count: 2)
+      expect(connections(schema, query, "first" => 1).map { |c| c["totalCount"] }).to all(eq(2))
       pages = connections(schema, query, "first" => 2).map { |c| c["edges"].map { |edge| edge["node"]["id"] } }
       expect(pages).to match_array(Shop.all.map { |shop| sales(shop).first(2).map { |sale| sale.id.to_s } })
       expect(pages.map(&:size)).to all(eq(2))

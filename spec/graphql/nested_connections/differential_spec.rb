@@ -9,6 +9,8 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
           "$order: PostCommentsOrder, $maxId: Int) { " \
           "posts(id: $id) { comments#{arguments} { #{selections} } } }"
 
+  count_query = "query($id: ID, $maxId: Int) { posts(id: $id) { comments(maxId: $maxId) { totalCount } } }"
+
   # Every association here reaches its children in a different way.
   orders = {
     comments: { created_at: :desc, id: :desc },
@@ -111,10 +113,12 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
                 nulls_mixed: columns.zip(%i[desc asc]).to_h,
                 nulls_inside: columns.zip(%i[desc_nulls_last asc_nulls_first]).to_h,
                 nulls_outside: columns.zip(%i[asc_nulls_last desc_nulls_first]).to_h }
-      schema = schema_with(:comments, Types::RecordConnection,
-                           association: association, max_page_size: 10, strategy: strategy,
-                           order: {}, orders: named, filter: filter) do
-        argument :max_id, Integer, required: false
+      schema, capped = [nil, 3].map do |max_count|
+        schema_with(:comments, Types::RecordConnection,
+                    association: association, max_page_size: 10, strategy: strategy,
+                    order: {}, orders: named, filter: filter, max_count: max_count) do
+          argument :max_id, Integer, required: false
+        end
       end
       configs = schema.query.fields["posts"].type.unwrap.nested_connection_configs[:comments]
       context = GraphQL::Query.new(schema, "{ __typename }").context
@@ -150,6 +154,12 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
           expect(nxt["data"]["posts"].map { |p| p["comments"] }).to eq(
             relations.map { |relation| expected(context, relation, first, last, after, before) }
           ), message
+
+          counts = %i[execute execute_next].map do |execute|
+            result = capped.public_send(execute, count_query, variables: { "id" => post&.id, "maxId" => max_id }).to_h
+            result["data"]["posts"].map { |p| p["comments"]["totalCount"] }
+          end
+          expect(counts).to eq([relations.map { |relation| [relation.count, 3].min }] * 2), message
         end
       end
     end

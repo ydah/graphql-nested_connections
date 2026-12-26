@@ -61,9 +61,7 @@ module GraphQL
         owners = target.through? ? marks.zip(target.owner_aliases).map { |mark, name| mark.as(name) } : []
         page = limited(parts.map { |part| target.for_parent(part, marks) }, target, order, limit, owners)
         page = target.sqlite? ? "SELECT * FROM (#{page})" : "(#{page})" # SQLite takes no parentheses around a SELECT
-        mark = Regexp.union(marks)
-        pages = target.quote_keys(keys).map { |values| page.gsub(mark, marks.zip(values).to_h) }
-        limited_pages("(#{pages.join(" UNION ALL ")}) #{PAGE}", target, order)
+        limited_pages("(#{per_parent(page, marks, target, keys)}) #{PAGE}", target, order)
       end
 
       def self.limited(parts, target, order, limit, owners = [])
@@ -102,6 +100,35 @@ module GraphQL
       def self.count(base, target)
         owners = target.owners.zip(target.owner_aliases).map { |owner, name| owner.as(name) }
         base.select(*owners, Arel.star.count.as(COUNT)).group(*target.owners)
+      end
+
+      # Counts at most max children of each parent, one LIMIT per parent as in the page queries. Ranking every child
+      # would take longer than counting them all, so :window does that.
+      def self.capped_count(strategy, base, target, keys, max)
+        return count(target.for_parents(base, keys), target).arel if strategy == :window
+
+        base = base.unscope(:includes, :preload).select(Arel.sql("1")).limit(max)
+        Arel.sql(strategy == :lateral ? lateral_count(base, target, keys) : union_count(base, target, keys))
+      end
+
+      def self.lateral_count(base, target, keys)
+        parents = Arel::Table.new("__nc_parents")
+        same_key = target.owners.zip(target.owner_aliases).map { |owner, name| owner.eq(parents[name]) }.reduce(:and)
+        "SELECT __nc_parents.*, #{COUNT} FROM (#{target.parents(keys).to_sql}) __nc_parents CROSS JOIN LATERAL " \
+          "(SELECT COUNT(*) AS #{COUNT} FROM (#{base.where(same_key).to_sql}) #{PAGE}) __nc_counts"
+      end
+
+      def self.union_count(base, target, keys)
+        marks = target.key_marks
+        owners = marks.zip(target.owner_aliases).map { |mark, name| "#{mark} AS #{name}" }.join(", ")
+        per_parent("SELECT #{owners}, COUNT(*) AS #{COUNT} FROM (#{target.for_parent(base, marks).to_sql}) #{PAGE}",
+                   marks, target, keys)
+      end
+
+      # The SQL once for each parent, with its key in place of the marks.
+      def self.per_parent(sql, marks, target, keys)
+        mark = Regexp.union(marks)
+        target.quote_keys(keys).map { |values| sql.gsub(mark, marks.zip(values).to_h) }.join(" UNION ALL ")
       end
 
       def self.reverse(order) = order.map { |column, direction| [column, REVERSE.fetch(direction)] }

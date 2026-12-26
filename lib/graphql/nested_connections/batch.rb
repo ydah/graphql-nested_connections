@@ -38,8 +38,9 @@ module GraphQL
           counts = cached_counts.merge(counts) if @config.counter_cache? && !@narrowed
           uncounted = @parents.keys - counts.keys
           @count_query = uncounted.any?
-          slices(uncounted).each { |keys| load_counts(target.for_parents(@base, keys), counts) }
-          counts
+          max = @config.max_count
+          slices(uncounted, (strategy if max)).each { |keys| load_counts(count_query(keys, max), counts) }
+          max ? counts.transform_values { |count| [count, max].min } : counts
         end
       end
 
@@ -75,7 +76,7 @@ module GraphQL
 
       # select_all + instantiate, so the columns the query added are read and dropped instead of becoming attributes.
       def load_rows(query, rows)
-        result = select_all(query, "Load")
+        result = select_all(query.arel, "Load")
         names = target.owners.map { |owner| owner.name.to_s }
         # Like Active Record's own queries: the database's types are only for columns the model does not know.
         types = result.column_types.except(*target.klass.attribute_types.keys)
@@ -94,15 +95,21 @@ module GraphQL
         end
       end
 
-      def load_counts(relation, counts)
-        select_all(Query.count(relation, target), "Count").rows.each do |*key, count|
+      def count_query(keys, max)
+        return Query.capped_count(strategy, @base, target, keys, max) if max
+
+        Query.count(target.for_parents(@base, keys), target).arel
+      end
+
+      def load_counts(query, counts)
+        select_all(query, "Count").rows.each do |*key, count|
           counts[target.owner_key(key)] = count
         end
       end
 
-      def select_all(relation, name)
+      def select_all(query, name)
         name = "#{target.klass.name} #{name}"
-        target.klass.with_connection { |connection| connection.select_all(relation.arel, name) }
+        target.klass.with_connection { |connection| connection.select_all(query, name) }
       end
 
       def base_relation

@@ -11,7 +11,7 @@ module GraphQL
 
       def nested_connection(name, type, association: name, order: {}, orders: nil, model: nil, cursor_scope: :parent,
                             max_parents_per_query: 1000, strategy: :auto, filter: nil, counter_cache: false,
-                            extras: [], connection_extension: field_class.connection_extension, **, &)
+                            max_count: nil, extras: [], connection_extension: field_class.connection_extension, **, &)
         raise ConfigurationError, "#{graphql_name}.#{name}: pass order: or orders:, not both" if orders && order.any?
         raise ConfigurationError, "#{graphql_name}.#{name}: orders: has no order" if orders && orders.empty?
 
@@ -23,7 +23,7 @@ module GraphQL
           [order_name, Config.new(field: field, association: association, order: columns, model: model,
                                   cursor_scope: cursor_scope, max_parents_per_query: max_parents_per_query,
                                   strategy: strategy, order_name: order_name, filter: filter,
-                                  counter_cache: counter_cache)]
+                                  counter_cache: counter_cache, max_count: max_count)]
         end
         nested_connection_configs[field.original_name] = configs
         add_order_argument(field, orders.keys) if orders

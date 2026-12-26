@@ -55,7 +55,7 @@ RSpec.describe GraphQL::NestedConnections::Config do
   end
 
   it "rejects values that would only fail in a query" do
-    { filter: [:rank], max_parents_per_query: [0, "9"], limit: ["3"] }.each do |name, values|
+    { filter: [:rank], max_parents_per_query: [0, "9"], max_count: [0, "9"], limit: ["3"] }.each do |name, values|
       values.each do |value|
         expect { schema_with(name => value) }
           .to raise_error(error, /Post.comments: #{name} must be .*got #{value.inspect}/)

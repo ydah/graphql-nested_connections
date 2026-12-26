@@ -13,10 +13,11 @@ module GraphQL
       NO_ARGUMENTS = {}.freeze
       KEYWORDS = %i[key keyreq keyrest].freeze
 
-      attr_reader :field, :association, :order, :model, :cursor_scope, :max_parents_per_query, :limit
+      attr_reader :field, :association, :order, :model, :cursor_scope, :max_parents_per_query, :limit,
+                  :max_count
 
       def initialize(field:, association:, order:, model:, cursor_scope:, max_parents_per_query:, strategy: :auto,
-                     limit: nil, order_name: nil, filter: nil, counter_cache: false)
+                     limit: nil, order_name: nil, filter: nil, counter_cache: false, max_count: nil)
         @field = field
         error!("strategy must be one of #{STRATEGIES}") unless STRATEGIES.include?(strategy)
         error!("cursor_scope must be one of #{CURSOR_SCOPES}") unless CURSOR_SCOPES.include?(cursor_scope)
@@ -28,6 +29,9 @@ module GraphQL
         unless max_parents_per_query.is_a?(Integer) && max_parents_per_query.positive?
           error!("max_parents_per_query must be a positive Integer, got #{max_parents_per_query.inspect}")
         end
+        unless max_count.nil? || (max_count.is_a?(Integer) && max_count.positive?)
+          error!("max_count must be a positive Integer, got #{max_count.inspect}")
+        end
         @association = association
         @order = order.to_h { |column, direction| [column.to_s, normalize_direction(direction)] }
         @model = model
@@ -38,6 +42,7 @@ module GraphQL
         @order_name = order_name
         @filter = filter
         @counter_cache = counter_cache
+        @max_count = max_count
         @targets = {}
       end
 

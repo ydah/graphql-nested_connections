@@ -40,6 +40,7 @@ module GraphQL
         ?strategy: strategy,
         ?filter: filter?,
         ?counter_cache: bool,
+        ?max_count: Integer?,
         **untyped
       ) ?{ (untyped field) [self: _Field] -> void } -> untyped
 
