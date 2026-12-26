@@ -28,6 +28,9 @@ RSpec.configure do |config|
   end
 
   config.around do |example|
+    # Queries on other connections do not see what a transaction wrote. The example cleans up after itself.
+    next example.run if example.metadata[:committed]
+
     ActiveRecord::Base.transaction do
       example.run
       raise ActiveRecord::Rollback

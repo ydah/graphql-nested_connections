@@ -5,6 +5,7 @@ source "https://rubygems.org"
 # Specify your gem's dependencies in graphql-nested_connections.gemspec
 gemspec
 
+gem "async"
 gem "irb"
 gem "rake", ">= 13.0"
 
