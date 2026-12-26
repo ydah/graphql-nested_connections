@@ -38,6 +38,7 @@
 
 ### Fixed
 
+- A `filter:` that takes the arguments as a Hash, such as `->(children, context, arguments)`, gets an empty one from a query without arguments. The query failed
 - With `Execution::Next`, an error such as `Cursor belongs to another parent` is reported for every alias of a field, each with its own path and location. Only the last alias with the same arguments was reported, at the location of the first
 - `order:` refuses `ENUM` and `SET` columns of MySQL with a `ConfigurationError`. MySQL sorts them by position but compares them with a cursor by their text, so pages repeated or skipped rows
 - Parents loaded without their primary key, as with `Post.select(:title)`, raise `ConfigurationError`. They looked like parents without children

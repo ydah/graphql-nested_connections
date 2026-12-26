@@ -102,11 +102,24 @@ RSpec.describe "filter: of a nested connection" do
   it "rejects a filter that does not take the children and the context" do
     one = Class.new { def call(comments, spam: nil) = comments.where(spam: spam) }.new
     [->(comments) { comments }, ->(comments, spam: nil) { comments.where(spam: spam) }, -> {}, one,
-     ->(comments, _context, _hash, _other) { comments }].each do |filter|
+     ->(comments, _context, _hash, _other) { comments }, one.method(:call),
+     ->(comments, _context, _hash, spam: nil) { comments.where(spam: spam) }].each do |filter|
       expect { schema_with(filter: filter) }.to raise_error(error, /filter must take the children and the context/)
     end
     [proc { |comments| comments }, ->(*all) { all.first }, ->(comments, _context, _hash) { comments }].each do |filter|
       expect { schema_with(filter: filter) }.not_to raise_error
+    end
+  end
+
+  it "gives the arguments to whatever has a call, as a Hash if it takes three parameters" do
+    keywords = ->(comments, _context, **arguments) { comments.where(arguments) }
+    object = Class.new { def call(comments, _context, spam: [true, false]) = comments.where(spam: spam) }.new
+    [keywords, keywords.method(:call), object, object.method(:call),
+     ->(comments, _context, arguments) { comments.where(arguments) },
+     proc { |comments, _context, arguments| comments.where(arguments) }].each do |filter|
+      schema = schema_with(filter: filter) { argument :spam, GraphQL::Types::Boolean, required: false }
+      counts = ["", "(spam: true)"].map { |given| run(schema, "#{given} { totalCount }").first["totalCount"] }
+      expect(counts).to eq([4, 2])
     end
   end
 

@@ -11,6 +11,7 @@ module GraphQL
 
       PAGE_ARGUMENTS = %i[first last after before].freeze
       NO_ARGUMENTS = {}.freeze
+      KEYWORDS = %i[key keyreq keyrest].freeze
 
       attr_reader :field, :association, :order, :model, :cursor_scope, :max_parents_per_query, :limit
 
@@ -77,7 +78,11 @@ module GraphQL
       def filter(relation, arguments, context)
         return relation unless @filter
 
-        filtered = @filter.call(relation, context, **arguments)
+        filtered = if hash_argument?
+                     @filter.call(relation, context, arguments)
+                   else
+                     @filter.call(relation, context, **arguments)
+                   end
         return filtered if filtered.is_a?(ActiveRecord::Relation)
 
         error!("filter: must return an ActiveRecord::Relation, got #{filtered.class}")
@@ -120,28 +125,34 @@ module GraphQL
       def takes_children_and_context?(filter)
         return true if filter.is_a?(Proc) && !filter.lambda? # takes any number
 
-        kinds = (filter.is_a?(Proc) ? filter : filter.method(:call)).parameters.map(&:first).tally
+        kinds = parameters_of(filter).map(&:first).tally
         required = kinds.fetch(:req, 0)
-        required <= 3 && (kinds.key?(:rest) || required + kinds.fetch(:opt, 0) >= 2)
+        required <= (kinds.keys.intersect?(KEYWORDS) ? 2 : 3) &&
+          (kinds.key?(:rest) || required + kinds.fetch(:opt, 0) >= 2)
       end
+
+      # Of a Proc or a Method itself, whose call takes anything.
+      def parameters_of(filter) = (filter.respond_to?(:parameters) ? filter : filter.method(:call)).parameters
 
       # Without this, a filter that requires an optional argument fails only when a client leaves the argument out.
       def verify_filter_keywords!
-        parameters = (@filter.is_a?(Proc) ? @filter : @filter.method(:call)).parameters.group_by(&:first)
-        parameters.transform_values! { |pairs| pairs.map(&:last) }
+        parameters = parameters_of(@filter).group_by(&:first).transform_values { |pairs| pairs.map(&:last) }
         required, optional = parameters.values_at(:keyreq, :key).map(&:to_a)
         unknown = filter_argument_names - required - optional
-        if unknown.any? && !parameters.key?(:keyrest) && !hash_argument?(parameters)
+        if unknown.any? && (parameters.keys.intersect?(%i[key keyreq]) || !parameters.key?(:rest)) &&
+           !parameters.key?(:keyrest) && !hash_argument?
           error!("filter: does not take the arguments #{unknown}")
         end
         missing = required - given_argument_names
         error!("filter: needs a default for #{missing}, which a query may leave out") if missing.any?
       end
 
-      # A filter without keywords gets the arguments as a Hash.
-      def hash_argument?(parameters)
-        !parameters.key?(:key) && !parameters.key?(:keyreq) &&
-          (parameters.key?(:rest) || parameters.values_at(:req, :opt).sum { |names| names.to_a.size } > 2)
+      # A filter without keywords gets the arguments as a Hash, also when a query leaves them all out.
+      def hash_argument?
+        return @hash_argument if defined?(@hash_argument)
+
+        kinds = parameters_of(@filter).map(&:first)
+        @hash_argument = !kinds.intersect?(KEYWORDS) && kinds.count { |kind| %i[req opt].include?(kind) } > 2
       end
 
       # A validator of the field can require arguments that are optional in the schema.
