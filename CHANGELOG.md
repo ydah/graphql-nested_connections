@@ -5,6 +5,7 @@
 - A `filter:` that does not take the children and the context raises a `ConfigurationError` when the field is defined
 - RBS signatures of the public API, with which Steep finds a misspelled strategy or direction
 - `object.items.average(:rating)` in a connection type, and `sum`, `minimum` and `maximum`, run one query for all parents. They raised `NoMethodError`
+- `object.items.empty?` and `exists?` in a connection type. `blank?` was always `false`
 - `max_count: 1000` lets the database stop counting for `totalCount` after 1,000 children of a parent
 - `counter_cache: true` takes `totalCount` from the association's counter cache
 - `last` and `before`
@@ -40,6 +41,7 @@
 
 ### Fixed
 
+- `object.items.count(:rating)` in a connection type counted the children without a rating too
 - A connection type that inherits its `edge_type` from another connection type failed in every query
 - A query that selects only fields of the application from the connection, and nothing of the page, no longer loads the page unless such a field reads it
 - A `filter:` that takes the arguments as a Hash, such as `->(children, context, arguments)`, gets an empty one from a query without arguments. The query failed

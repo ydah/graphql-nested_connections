@@ -47,6 +47,13 @@ module GraphQL
         end
       end
 
+      # A page that starts at the first child tells it too.
+      def empty?(key)
+        return !rows.key?(key) if @loaded.key?(:rows) && !@after && !@before
+
+        counts.fetch(key, 0).zero?
+      end
+
       # { parent key => value } without the parents that have no children.
       def aggregates(operation, column)
         once([operation, column]) do

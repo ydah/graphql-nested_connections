@@ -235,8 +235,9 @@ end
 Each runs one query for all parents and covers the same children as `totalCount`, after `filter:` and `scope_items` and
 not only those of the page. If the query selects nothing of the page, the page is not loaded. `sum`, `average`,
 `minimum` and `maximum` return what Active Record's methods of these names do: the sum of no children is 0, and the
-others are `nil`. Because the method is the same as for a relation, the type also works for fields that this gem does
-not load.
+others are `nil`. `object.items.count(:rating)` counts the children that have a rating, and `object.items.empty?` and
+`exists?` tell whether there are children, without a query of their own when the first page is loaded. Because the
+methods are the same as for a relation, the type also works for fields that this gem does not load.
 
 ### Strategies
 

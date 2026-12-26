@@ -60,8 +60,10 @@ module GraphQL
         end)
       end
 
-      # What Active Record gives for the sum of no children: 0 as the column's type has it, or 0 for an SQL expression.
-      def empty_sum(column)
+      # What Active Record gives for no children: the sum is 0 as the column's type has it, or 0 for an SQL expression.
+      def empty_aggregate(operation, column)
+        return (0 if operation == :count) unless operation == :sum
+
         type = klass.type_for_attribute(column.to_s.split(".").last)
         type = type.subtype if type.is_a?(ActiveRecord::Enum::EnumType)
         type.deserialize(0)

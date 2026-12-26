@@ -9,7 +9,7 @@ RSpec.describe "Aggregates over the items of a connection" do
       field :total_count, Integer, null: false
       fields.each do |name, (operation, column)|
         field name, GraphQL::Types::JSON, resolve_legacy_instance_method: true
-        define_method(name) { object.items.public_send(operation, column) }
+        define_method(name) { object.items.public_send(*[operation, column].compact) }
       end
     end
   end
@@ -40,6 +40,30 @@ RSpec.describe "Aggregates over the items of a connection" do
       .to eq([[9, 3, 1, 6], [0, nil, nil, nil], [0, nil, nil, nil], [4, 4, 4, 4]])
     expect(values(notes, "notes", "(first: 1) { sum again: sum nodes { id } }", queries: 3).map(&:first))
       .to eq([9, 0, 0, 4])
+  end
+
+  it "counts the values of a column, and tells whether there are children" do
+    posts = [[1, nil, 1], [], [nil]].map { |scores| create_post(0).tap { |post| create_notes(post, *scores) } }
+    { count: %i[count score], all: %i[count all], distinct: [:count, Arel.sql("DISTINCT score")],
+      empty: [:empty?], exists: [:exists?], blank: [:blank?] }.each do |name, call|
+      schema = schema_with(:notes, connection_type(name => call), order: { rank: :asc })
+      expected = posts.map { |post| [post.notes.public_send(*call)] }
+      expect(values(schema, "notes", "{ #{name} }", queries: 2)).to eq(expected)
+      expect(values(schema, "notes", "(first: 1) { nodes { id } #{name} }").map(&:last)).to eq(expected.flatten)
+    end
+    schema = schema_with(:notes, connection_type(empty: [:empty?]), order: { rank: :asc })
+    found = values(schema, "notes", "(first: 1) { nodes { id } empty }", queries: 2)
+    expect(found.map(&:last)).to eq([false, true, false])
+  end
+
+  it "tells whether there are children also after the last of them" do
+    create_notes(create_post(0), 1)
+    schema = schema_with(:notes, connection_type(empty: [:empty?]), order: { rank: :asc })
+    page = "notes(first: 1) { pageInfo { endCursor } }"
+    cursor = schema.execute("{ posts { #{page} } }").to_h.dig("data", "posts", 0, "notes", "pageInfo", "endCursor")
+    id = Post.sole.id
+    result = schema.execute(%({ posts(id: #{id}) { notes(first: 1, after: "#{cursor}") { nodes { id } empty } } })).to_h
+    expect(result.dig("data", "posts", 0, "notes")).to eq("nodes" => [], "empty" => false)
   end
 
   it "agrees with Active Record for every kind of association" do

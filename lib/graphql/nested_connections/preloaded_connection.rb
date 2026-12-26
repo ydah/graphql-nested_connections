@@ -7,7 +7,9 @@ module GraphQL
       # Stands in for the relation of graphql-ruby's connections, whose size a total_count method usually returns.
       Items = Data.define(:connection) do
         def size = connection.total_count
-        def count(*) = size
+        def count(column = :all) = column == :all ? size : connection.aggregate(:count, column)
+        def empty? = connection.none?
+        def exists? = !empty?
 
         %i[sum average minimum maximum].each do |operation|
           define_method(operation) { |column| connection.aggregate(operation, column) }
@@ -31,9 +33,11 @@ module GraphQL
       def cursor_for(item) = CursorCodec.encode(context, @batch.target, @parent_key, item)
       def total_count = @batch.counts.fetch(@parent_key, 0)
 
-      # As Active Record's, over all children and not only the page. The sum of none is 0, and the others are nil.
+      def none? = @batch.empty?(@parent_key)
+
+      # As Active Record's, over all children and not only the page.
       def aggregate(operation, column)
-        @batch.aggregates(operation, column).fetch(@parent_key) { @batch.target.empty_sum(column) if operation == :sum }
+        @batch.aggregates(operation, column).fetch(@parent_key) { @batch.target.empty_aggregate(operation, column) }
       end
 
       private
