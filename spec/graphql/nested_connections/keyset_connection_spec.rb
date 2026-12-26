@@ -96,6 +96,17 @@ RSpec.describe GraphQL::NestedConnections::KeysetConnection do
       .to make_sql_queries(2) # one in each runtime
   end
 
+  it "counts the groups of a grouped relation" do
+    create_post(1)
+    relation[:value] = Post.joins(:comments).group(:id)
+    schema = schema_for(relation, Class.new(GraphQL::Types::Relay::BaseConnection) do
+      graphql_name "PostConnection"
+      edge_type(Class.new(Types::BaseObject) { graphql_name "Post" and field(:id, GraphQL::Types::ID) }.edge_type)
+      field :total_count, Integer
+    end)
+    expect(schema.execute("{ items { totalCount } }").dig("data", "items", "totalCount")).to eq(2)
+  end
+
   it "pages a single field that returns it" do
     expected = execute
     schema.connections.add(ActiveRecord::Relation, GraphQL::Pagination::ActiveRecordRelationConnection)

@@ -15,7 +15,11 @@ module GraphQL
       def has_next_page = page[1]
       def has_previous_page = page[2]
       def cursor_for(item) = CursorCodec.encode(context, table, nil, item)
-      def total_count = items.size
+
+      def total_count
+        count = items.size
+        count.is_a?(Hash) ? count.size : count # of a relation with group
+      end
 
       private
 
