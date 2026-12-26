@@ -21,6 +21,9 @@ module GraphQL
         error!("cursor_scope must be one of #{CURSOR_SCOPES}") unless CURSOR_SCOPES.include?(cursor_scope)
         error!("order must be a Hash, such as { created_at: :desc }, got #{order.inspect}") unless order.is_a?(Hash)
         error!("filter must be callable, got #{filter.inspect}") unless filter.nil? || filter.respond_to?(:call)
+        unless filter.nil? || takes_children_and_context?(filter)
+          error!("filter must take the children and the context, as ->(children, context, **arguments) does")
+        end
         unless max_parents_per_query.is_a?(Integer) && max_parents_per_query.positive?
           error!("max_parents_per_query must be a positive Integer, got #{max_parents_per_query.inspect}")
         end
@@ -111,6 +114,15 @@ module GraphQL
 
         error!("top_n returns a list, use nested_connection for a connection type") if limit
         error!("nested_connection returns a connection type, use top_n for a list")
+      end
+
+      # A third one gets the arguments as a Hash, see hash_argument?.
+      def takes_children_and_context?(filter)
+        return true if filter.is_a?(Proc) && !filter.lambda? # takes any number
+
+        kinds = (filter.is_a?(Proc) ? filter : filter.method(:call)).parameters.map(&:first).tally
+        required = kinds.fetch(:req, 0)
+        required <= 3 && (kinds.key?(:rest) || required + kinds.fetch(:opt, 0) >= 2)
       end
 
       # Without this, a filter that requires an optional argument fails only when a client leaves the argument out.

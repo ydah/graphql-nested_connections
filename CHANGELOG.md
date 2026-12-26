@@ -2,6 +2,7 @@
 
 ### Added
 
+- A `filter:` that does not take the children and the context raises a `ConfigurationError` when the field is defined
 - RBS signatures of the public API, with which Steep finds a misspelled strategy or direction
 - `counter_cache: true` takes `totalCount` from the association's counter cache
 - `last` and `before`

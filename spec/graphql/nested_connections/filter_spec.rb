@@ -99,6 +99,17 @@ RSpec.describe "filter: of a nested connection" do
       .to raise_error(error, /filter: must return an ActiveRecord::Relation/)
   end
 
+  it "rejects a filter that does not take the children and the context" do
+    one = Class.new { def call(comments, spam: nil) = comments.where(spam: spam) }.new
+    [->(comments) { comments }, ->(comments, spam: nil) { comments.where(spam: spam) }, -> {}, one,
+     ->(comments, _context, _hash, _other) { comments }].each do |filter|
+      expect { schema_with(filter: filter) }.to raise_error(error, /filter must take the children and the context/)
+    end
+    [proc { |comments| comments }, ->(*all) { all.first }, ->(comments, _context, _hash) { comments }].each do |filter|
+      expect { schema_with(filter: filter) }.not_to raise_error
+    end
+  end
+
   describe "verify!" do
     def verify(filter, **argument)
       options = { required: false, **argument }
