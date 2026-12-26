@@ -4,10 +4,10 @@ module GraphQL
   module NestedConnections
     # Turns the field's arguments into what to load, following graphql-ruby's own connection rules for page size.
     module Planner
-      COUNT_ONLY = %i[total_count __typename].freeze
+      PAGE_FIELDS = %i[edges nodes page_info].freeze
 
-      # At least one of first and last is set. With both, last cuts the page that first took. page is false when only
-      # totalCount is selected.
+      # At least one of first and last is set. With both, last cuts the page that first took. page is false when the
+      # query selects nothing of the page. A field of the application that reads it anyway loads it then.
       # filter holds the arguments for filter:.
       Plan = Data.define(:first, :last, :after, :before, :page, :total_count, :filter) do
         def initialize(first: nil, last: nil, after: nil, before: nil, page: true, total_count: false, filter: {})
@@ -37,7 +37,7 @@ module GraphQL
           last: (size.call(last) if last),
           after: arguments[:after].presence,
           before: arguments[:before].presence,
-          page: lookahead.selections.any? { |selection| !COUNT_ONLY.include?(selection.name) },
+          page: lookahead.selections.any? { |selection| PAGE_FIELDS.include?(selection.name) },
           total_count: lookahead.selects?(:total_count),
           filter: filter
         )

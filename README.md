@@ -218,6 +218,26 @@ index leaves, it fell from 122 ms to 5.4 ms on SQLite, but only from 19 ms to 16
 does not save anything. With `:window`, which `:auto` chooses without a suitable index and for `through:`, the database
 still counts all children.
 
+### Sums and averages
+
+The connection type can have fields for a sum, an average, a minimum or a maximum of all children, such as the average
+rating of a product:
+
+```ruby
+class Types::ReviewConnection < GraphQL::Types::Relay::BaseConnection
+  edge_type(Types::ReviewType.edge_type)
+  field :average_rating, Float, resolve_legacy_instance_method: true # Execution::Next needs this option
+
+  def average_rating = object.items.average(:rating)
+end
+```
+
+Each runs one query for all parents and covers the same children as `totalCount`, after `filter:` and `scope_items` and
+not only those of the page. If the query selects nothing of the page, the page is not loaded. `sum`, `average`,
+`minimum` and `maximum` return what Active Record's methods of these names do: the sum of no children is 0, and the
+others are `nil`. Because the method is the same as for a relation, the type also works for fields that this gem does
+not load.
+
 ### Strategies
 
 | `strategy:` | Page query | Databases |

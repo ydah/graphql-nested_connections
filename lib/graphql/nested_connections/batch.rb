@@ -15,13 +15,15 @@ module GraphQL
         @parents = parents # { parent key => record }
         @context = context
         @base = base_relation
+        @loaded = {}
+        @locks = Hash.new { |locks, name| locks[name] = Mutex.new }
       end
 
       def strategy = @config.strategy(target)
 
       # { parent key => records }, holding one row past the page when there are more in the direction it was read.
       def rows
-        @rows ||= begin
+        once(:rows) do
           rows = {}
           slices(@parents.keys, @config.strategy(target)).each do |keys|
             load_rows(Query.page(strategy, @base, target, @plan, @after, @before, keys), rows)
@@ -33,14 +35,26 @@ module GraphQL
 
       # { parent key => totalCount }. A page that holds all of a parent's children already tells their number.
       def counts
-        @counts ||= begin
-          counts = @after || @before || @rows.nil? ? {} : complete_pages
+        once(:counts) do
+          counts = @after || @before || !@loaded.key?(:rows) ? {} : complete_pages
           counts = cached_counts.merge(counts) if @config.counter_cache? && !@narrowed
           uncounted = @parents.keys - counts.keys
           @count_query = uncounted.any?
           max = @config.max_count
           slices(uncounted, (strategy if max)).each { |keys| load_counts(count_query(keys, max), counts) }
           max ? counts.transform_values { |count| [count, max].min } : counts
+        end
+      end
+
+      # { parent key => value } without the parents that have no children.
+      def aggregates(operation, column)
+        once([operation, column]) do
+          slices(@parents.keys).each_with_object({}) do |keys, values|
+            # Active Record would join the associations of includes, and cast the keys if it knew their columns.
+            owners = target.owners.map { |owner| Arel.sql(Arel::Nodes::Grouping.new(owner).to_sql(target.klass)) }
+            children = target.for_parents(@base, keys).unscope(:includes, :preload).group(*owners)
+            children.calculate(operation, column).each { |key, value| values[target.owner_key(Array(key))] = value }
+          end
         end
       end
 
@@ -59,6 +73,9 @@ module GraphQL
       end
 
       private
+
+      # With AsyncDataloader, the fields of other parents run while the first one waits for the database.
+      def once(name) = @locks[name].synchronize { @loaded.fetch(name) { @loaded[name] = yield } }
 
       def slices(keys, strategy = nil)
         keys.each_slice([@config.max_parents_per_query, target.max_parents(strategy)].compact.min)

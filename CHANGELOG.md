@@ -4,6 +4,7 @@
 
 - A `filter:` that does not take the children and the context raises a `ConfigurationError` when the field is defined
 - RBS signatures of the public API, with which Steep finds a misspelled strategy or direction
+- `object.items.average(:rating)` in a connection type, and `sum`, `minimum` and `maximum`, run one query for all parents. They raised `NoMethodError`
 - `max_count: 1000` lets the database stop counting for `totalCount` after 1,000 children of a parent
 - `counter_cache: true` takes `totalCount` from the association's counter cache
 - `last` and `before`
@@ -39,6 +40,8 @@
 
 ### Fixed
 
+- A connection type that inherits its `edge_type` from another connection type failed in every query
+- A query that selects only fields of the application from the connection, and nothing of the page, no longer loads the page unless such a field reads it
 - A `filter:` that takes the arguments as a Hash, such as `->(children, context, arguments)`, gets an empty one from a query without arguments. The query failed
 - With `Execution::Next`, an error such as `Cursor belongs to another parent` is reported for every alias of a field, each with its own path and location. Only the last alias with the same arguments was reported, at the location of the first
 - `order:` refuses `ENUM` and `SET` columns of MySQL with a `ConfigurationError`. MySQL sorts them by position but compares them with a cursor by their text, so pages repeated or skipped rows

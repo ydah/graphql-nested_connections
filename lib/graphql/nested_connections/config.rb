@@ -57,9 +57,12 @@ module GraphQL
 
       def counter_cache? = @counter_cache
 
+      # graphql-ruby does not hand it on to a connection type that inherits from another.
       def node_type
         type = field.type.unwrap
-        type.respond_to?(:node_type) ? type.node_type : type
+        return type unless type.respond_to?(:node_type)
+
+        type.ancestors.lazy.filter_map { |ancestor| ancestor.try(:node_type) }.first
       end
 
       # Whether every operation gets the same children, because neither filter: nor scope_items sees its context.

@@ -8,6 +8,10 @@ module GraphQL
       Items = Data.define(:connection) do
         def size = connection.total_count
         def count(*) = size
+
+        %i[sum average minimum maximum].each do |operation|
+          define_method(operation) { |column| connection.aggregate(operation, column) }
+        end
       end
 
       def initialize(batch, parent_key, context)
@@ -26,6 +30,11 @@ module GraphQL
       def has_previous_page = page[2]
       def cursor_for(item) = CursorCodec.encode(context, @batch.target, @parent_key, item)
       def total_count = @batch.counts.fetch(@parent_key, 0)
+
+      # As Active Record's, over all children and not only the page. The sum of none is 0, and the others are nil.
+      def aggregate(operation, column)
+        @batch.aggregates(operation, column).fetch(@parent_key) { 0 if operation == :sum }
+      end
 
       private
 
