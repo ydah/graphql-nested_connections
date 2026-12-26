@@ -139,11 +139,30 @@ RSpec.describe GraphQL::NestedConnections::Config do
       .not_to raise_error
   end
 
-  it "rejects a list type for top_one" do
-    type = Class.new(Types::BaseObject) { graphql_name "Post" }
-    type.top_one(:latest, [Types::CommentType], association: :comments)
-    config = type.nested_connection_configs[:latest][nil]
-    expect { config.verify!(AppSchema) }.to raise_error(error, /top_one returns one object, use top_n for a list/)
+  def verify_type(macro, type, **)
+    owner = Class.new(Types::BaseObject) { graphql_name "Post" }
+    owner.public_send(macro, :latest, type, association: :comments, **)
+    owner.nested_connection_configs[:latest][nil].verify!(AppSchema)
+  end
+
+  it "rejects a list or a connection type for top_one" do
+    expect { verify_type(:top_one, [Types::CommentType]) }
+      .to raise_error(error, /top_one returns one object, use top_n for a list/)
+    expect { verify_type(:top_one, Types::CommentType.connection_type) }
+      .to raise_error(error, /top_one returns one object, use nested_connection for a connection type/)
+  end
+
+  it "rejects the type of a child for nested_connection" do
+    expect { verify_type(:nested_connection, Types::CommentType) }
+      .to raise_error(error, /returns a connection type, such as Types::CommentType\.connection_type/)
+  end
+
+  it "accepts a connection type that does not inherit from graphql-ruby's" do
+    page = Class.new(Types::BaseObject) do
+      graphql_name "CommentPage"
+      field :nodes, [Types::CommentType], null: false
+    end
+    expect { verify_type(:nested_connection, page, max_page_size: 5) }.not_to raise_error
   end
 
   it "rejects a type whose model it cannot find" do

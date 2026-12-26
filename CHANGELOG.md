@@ -23,6 +23,7 @@
 
 ### Changed
 
+- `verify!` finds a `nested_connection` with the type of a child in place of its connection type, and says what is wrong with a `top_one` that has a connection type
 - `top_n` reads no more than `limit:` rows per parent; it read one more to know whether there are others, which a list does not tell
 - The operations of a `multiplex` load a field together, unless it has a `filter:` or its node type defines `scope_items`. Five operations that select the comments and their `totalCount` run 2 queries for them instead of 10
 - `verify!` finds a schema without `use GraphQL::Dataloader`, in which every query of these fields failed on the legacy runtime

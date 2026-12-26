@@ -124,11 +124,23 @@ module GraphQL
       end
 
       def verify_type!
-        return if field.type.list? == (!limit.nil? && !@single)
+        list = field.type.list?
+        if @single
+          error!("top_one returns one object, use top_n for a list") if list
+          error!("top_one returns one object, use nested_connection for a connection type") if field.connection?
+        elsif limit
+          error!("top_n returns a list, use nested_connection for a connection type") unless list
+        else
+          error!("nested_connection returns a connection type, use top_n for a list") if list
+          type = field.type.unwrap
+          error!("nested_connection returns a connection type, such as #{type}.connection_type") unless pages?(type)
+        end
+      end
 
-        error!("top_one returns one object, use top_n for a list") if @single
-        error!("top_n returns a list, use nested_connection for a connection type") if limit
-        error!("nested_connection returns a connection type, use top_n for a list")
+      # Also a type that does not inherit from graphql-ruby's.
+      def pages?(type)
+        type.respond_to?(:node_type) || type.graphql_name.end_with?("Connection") ||
+          (type.kind.fields? && type.fields.keys.intersect?(%w[nodes edges]))
       end
 
       # A third one gets the arguments as a Hash, see hash_argument?.
