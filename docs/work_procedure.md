@@ -82,7 +82,7 @@ eval_gemfile "../Gemfile"
 gem "activerecord", "~> 7.2.0"
 ```
 
-8.0 と 8.1 も同じ形で作り、graphql の main ブランチ用に gemfiles/graphql_main.gemfile も作る。
+8.0 と 8.1 も同じ形で作り、graphql の main ブランチ用に gemfiles/upstream_main.gemfile も作る。
 
 ```ruby
 eval_gemfile "../Gemfile"
@@ -179,7 +179,7 @@ jobs:
       - run: bundle exec rspec
 ```
 
-3. graphql の main ブランチを週 1 回動かすワークフローを別に作る。`on: schedule` に `cron: "0 3 * * 1"` を指定し、`BUNDLE_GEMFILE: gemfiles/graphql_main.gemfile` で同じテストを動かす
+3. graphql の main ブランチを週 1 回動かすワークフローを別に作る。`on: schedule` に `cron: "0 3 * * 1"` を指定し、`BUNDLE_GEMFILE: gemfiles/upstream_main.gemfile` で同じテストを動かす
 4. 雛形の spec だけの状態で push し、27 通りのジョブがすべて通ることを確かめる
 
 完了の条件：行列の全ジョブが成功する。Ruby 4.0 と activerecord 7.2 の組み合わせが入らない場合は、`exclude` で外し、理由を README の対応表に書く【要確認】。

@@ -1,4 +1,6 @@
-name: graphql main
+name: development versions
+
+# Catches early what the next graphql-ruby and Rails change. The gem uses internals of Active Record.
 on:
   schedule:
     - cron: "0 3 * * 1"
@@ -11,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["3.3", "3.4", "4.0"]
+        ruby: ["4.0"]
         db: [sqlite3, postgresql, mysql]
     services:
       postgres:
@@ -31,7 +33,7 @@ jobs:
         options: >-
           --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 10s --health-timeout 5s --health-retries 10
     env:
-      BUNDLE_GEMFILE: gemfiles/graphql_main.gemfile
+      BUNDLE_GEMFILE: gemfiles/upstream_main.gemfile
       DB: ${{ matrix.db }}
       PGHOST: localhost
       PGUSER: postgres

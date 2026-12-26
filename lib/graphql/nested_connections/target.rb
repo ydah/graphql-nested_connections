@@ -21,8 +21,7 @@ module GraphQL
         @klass = reflection.klass
         @order = order.map { |column, direction| [column, simplify(column, direction)] }
         @order_name = order_name
-        @parent_columns = Array(@holder.join_foreign_key).map(&:to_s)
-        @owner_columns = Array(@holder.join_primary_key).map(&:to_s)
+        @parent_columns, @owner_columns = join_columns(@holder)
       end
 
       def through? = !@through.nil?
@@ -285,8 +284,20 @@ module GraphQL
                        (names.call(scoped, @through.klass) || names.call(through_relation, klass))
       end
 
+      # The columns that an association without through: compares, first those of the model that has it and then those
+      # of the other. Not join_foreign_key and join_primary_key, which Rails 8.2 no longer has.
+      def join_columns(reflection)
+        keys = [reflection.foreign_key]
+        if reflection.belongs_to?
+          keys.push(reflection.association_primary_key((klass if reflection.polymorphic?)))
+        else
+          keys.unshift(reflection.active_record_primary_key)
+        end
+        keys.map { |columns| Array(columns).map(&:to_s) }
+      end
+
       # The children's columns that #pairs links to.
-      def link_columns = Array(nested? || joint_scope? ? klass.primary_key : @source.join_primary_key(klass))
+      def link_columns = nested? || joint_scope? ? Array(klass.primary_key) : join_columns(@source).last
 
       # The rows of the through table, for all parents.
       def through_relation = apply_scope(@through, @through.klass.all).unscope(:order, :select, :limit, :offset)
@@ -304,14 +315,13 @@ module GraphQL
         owners = @owner_columns.zip(owner_aliases).map { |name, as| table[name].as(as) }
         return joint_pairs(relation, owners) if joint_scope?
 
-        links = Array(@source.join_foreign_key).each_with_index.map { |name, i| table[name].as("#{LINK}#{i}") }
+        links = join_columns(@source).first.each_with_index.map { |name, i| table[name].as("#{LINK}#{i}") }
         relation.select(*owners, *links).distinct
       end
 
       def joint_pairs(through, owners)
         table = @through.klass.arel_table
-        columns = Array(@source.join_primary_key(klass)).zip(Array(@source.join_foreign_key))
-        on = columns.map { |child, link| klass.arel_table[child].eq(table[link]) }.reduce(:and)
+        on = join_columns(@source).transpose.map { |link, child| klass.arel_table[child].eq(table[link]) }.reduce(:and)
         links = Array(klass.primary_key).each_with_index.map { |name, i| klass.arel_table[name].as("#{LINK}#{i}") }
         plain = [scoped, through].map { |relation| relation.unscope(:order, :select, :includes, :eager_load, :preload) }
         plain.first.joins(klass.arel_table.join(table).on(on).join_sources).merge(plain.last)

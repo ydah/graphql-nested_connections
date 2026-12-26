@@ -452,7 +452,7 @@ SQL の本数を数えるテストもこのイベントを使う。
 | カーソルの既定 | `:parent`（親に結び付ける） / `:global` | `:parent` | v0.1 の前 | 推奨どおり `:parent` |
 | PostgreSQL での既定の戦略 | ウィンドウ関数 / LATERAL / `:auto` | ベンチマークの結果で決める | v0.2 | LATERAL。親 100 件で、子が親ごとに 1,000 件のとき中央値はウィンドウ関数 121 ms、LATERAL 7 ms、10 万件のとき 42 秒と 25 ms だった。10 件では差がばらつきの範囲に収まった（docs/benchmarks.md）。v0.2 で実装した。既定は `:auto`（§7.3） |
 | `top_n` の件数 | 設定で固定 / 引数で指定 | v0.1 は設定で固定 | v0.1 の前 | 推奨どおり `limit:` で固定 |
-| `connection: false` 方式への切り替え条件 | — | graphql の main で結合テストが失敗したら検討する | 随時 | 推奨どおり。週次のワークフロー（.github/workflows/graphql_main.yml）で検知する |
+| `connection: false` 方式への切り替え条件 | — | graphql の main で結合テストが失敗したら検討する | 随時 | 推奨どおり。週次のワークフロー（.github/workflows/upstream_main.yml）で検知する |
 
 ## 17. 参考資料
 

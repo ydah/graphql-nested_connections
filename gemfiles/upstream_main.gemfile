@@ -1,4 +1,5 @@
 # frozen_string_literal: true
 
 eval_gemfile "../Gemfile"
+gem "activerecord", github: "rails/rails", branch: "main"
 gem "graphql", github: "rmosolgo/graphql-ruby", branch: "master"
