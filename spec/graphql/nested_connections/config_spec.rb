@@ -12,7 +12,8 @@ RSpec.describe GraphQL::NestedConnections::Config do
   end
 
   it "rejects a missing association" do
-    expect { verify(association: :nope) }.to raise_error(error, /Post.comments: Post has no association :nope/)
+    expect { verify(association: :nope) }.to raise_error(error, /Post.comments: Post has no association :nope\z/)
+    expect { verify(association: :coments) }.to raise_error(error, /no association :coments\. Did you mean comments\?/)
   end
 
   it "rejects an association that is not has_many" do
@@ -43,7 +44,8 @@ RSpec.describe GraphQL::NestedConnections::Config do
   end
 
   it "rejects an unknown order column" do
-    expect { verify(order: { nope: :desc }) }.to raise_error(error, /comments.nope does not exist/)
+    expect { verify(order: { nope: :desc }) }.to raise_error(error, /comments.nope does not exist\z/)
+    expect { verify(order: { created: :desc }) }.to raise_error(error, /does not exist\. Did you mean created_at\?/)
   end
 
   it "rejects an unknown order direction" do
@@ -150,6 +152,22 @@ RSpec.describe GraphQL::NestedConnections::Config do
       .to raise_error(error, /top_one returns one object, use top_n for a list/)
     expect { verify_type(:top_one, Types::CommentType.connection_type) }
       .to raise_error(error, /top_one returns one object, use nested_connection for a connection type/)
+  end
+
+  it "rejects a method that replaces the one of the field, but not one that the field replaces" do
+    left_over = proc { def latest = object.comments.limit(2) }
+    order = [left_over, proc { top_n :latest, [Types::CommentType], association: :comments, limit: 2 }]
+    before, after = [order, order.reverse].map do |steps|
+      type = Class.new(Types::BaseObject) { graphql_name "Post" }
+      steps.each { |step| type.class_exec(&step) }
+      type.nested_connection_configs[:latest][nil]
+    end
+    expect { before.verify!(AppSchema) }.not_to raise_error
+    expect { after.verify!(AppSchema) }.to raise_error(error, /remove the method latest at .*config_spec\.rb:\d+/)
+  end
+
+  it "rejects the name of a model" do
+    expect { verify(model: "Post") }.to raise_error(error, /model must be an ActiveRecord class, got "Post"/)
   end
 
   it "rejects the type of a child for nested_connection" do

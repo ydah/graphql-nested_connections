@@ -98,6 +98,7 @@ module GraphQL
       end
 
       def verify!(schema)
+        verify_resolver!
         verify_filter!
         verify_filter_keywords! if @filter
         target = target(model_class)
@@ -115,6 +116,14 @@ module GraphQL
           own += [:order_by] if @order_name
           field.all_argument_definitions.map(&:keyword) - own
         end
+      end
+
+      # A method that was there before the field used this gem, and is defined after it, would run a query per parent.
+      def verify_resolver!
+        file, line = field.owner.instance_method(field.method_sym).source_location
+        return if file == DSL.instance_method(:nested_connection).source_location.first
+
+        error!("remove the method #{field.method_sym} at #{file}:#{line}, which replaces the one that loads the field")
       end
 
       def verify_filter!
@@ -196,6 +205,7 @@ module GraphQL
         klass = model || field.owner.graphql_name.safe_constantize
         return klass if klass.is_a?(Class) && klass < ActiveRecord::Base
 
+        error!("model must be an ActiveRecord class, got #{model.inspect}") if model
         error!("cannot find the ActiveRecord model of #{field.owner.graphql_name}; pass model:")
       end
 
@@ -203,7 +213,10 @@ module GraphQL
         reflection = parent_class.reflect_on_association(association)
         # Active Record loads a has_and_belongs_to_many through a has_many that it defines along with it.
         reflection = parent_class._reflect_on_association(association) if habtm?(reflection)
-        error!("#{parent_class.name} has no association #{association.inspect}") unless reflection
+        unless reflection
+          error!("#{parent_class.name} has no association #{association.inspect}" \
+                 "#{suggest(association, parent_class.reflections.keys)}")
+        end
         verify_reflection!(reflection)
         target = Target.new(parent_class, reflection, full_order(reflection.klass), @order_name)
         if counter_cache? && !target.counter_cache_column
@@ -249,7 +262,7 @@ module GraphQL
         columns = order.merge(columns) { |_, given, _| given }
         columns.each_key do |column|
           definition = klass.columns_hash[column]
-          error!("#{klass.table_name}.#{column} does not exist") unless definition
+          error!("#{klass.table_name}.#{column} does not exist#{suggest(column, klass.column_names)}") unless definition
           if definition.null && Array(klass.primary_key).include?(column)
             error!("primary key column #{klass.table_name}.#{column} must be NOT NULL")
           end
@@ -286,6 +299,11 @@ module GraphQL
       def covers?(columns, keys, order)
         columns.first(keys.size).map(&:first).sort == keys.sort &&
           [order, Query.reverse(order)].include?(columns.drop(keys.size).first(order.size))
+      end
+
+      def suggest(name, names)
+        similar = DidYouMean::SpellChecker.new(dictionary: names).correct(name.to_s)
+        ". Did you mean #{similar.join(" or ")}?" if similar.any?
       end
 
       def error!(message)
