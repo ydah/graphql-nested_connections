@@ -277,6 +277,7 @@ module Types
                       null: false, association: :comments, order: { created_at: :desc, id: :desc },
                       cursor_scope: :global, max_page_size: 5
     top_n :latest_comments, [CommentType], null: false, association: :comments, order: { created_at: :desc }, limit: 2
+    top_one :latest_comment, CommentType, association: :comments, order: { created_at: :desc }
   end
 
   class QueryType < BaseObject

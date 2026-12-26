@@ -2,7 +2,7 @@
 
 module GraphQL
   module NestedConnections
-    # Builds the page query, which returns every parent's children in page order, one row past the page.
+    # Builds the page query, which returns every parent's children in page order, up to limit rows.
     module Query
       RANK = "__nc_rn"
       COUNT = "__nc_count"
@@ -11,14 +11,14 @@ module GraphQL
       REVERSE = { asc: :desc, asc_nulls_first: :desc_nulls_last, asc_nulls_last: :desc_nulls_first }
                 .then { |pairs| pairs.merge(pairs.invert) }.freeze
 
-      def self.page(strategy, base, target, plan, after, before, keys)
+      def self.page(strategy, base, target, plan, after, before, keys, limit)
         split = strategy != :window && target.split_nulls?
         parts = [base]
         [[after, target.order], [before, reverse(target.order)]].each do |cursor, order|
           parts = parts.flat_map { |part| beyond_cursor(part, target, order, cursor.values, split) } if cursor
         end
         order = plan.backward? ? reverse(target.order) : target.order
-        public_send(strategy, parts, target, order, plan.size + 1, keys)
+        public_send(strategy, parts, target, order, limit, keys)
       end
 
       # The relations that together have the rows after the cursor. Two when NULLs follow the values and split is true:

@@ -56,6 +56,19 @@ module GraphQL
         ?filter: filter?,
         **untyped
       ) ?{ (untyped field) [self: _Field] -> void } -> untyped
+
+      # The first child in the order, or nil.
+      def top_one: (
+        Symbol name,
+        untyped type,
+        ?association: Symbol,
+        ?order: order,
+        ?model: untyped,
+        ?max_parents_per_query: Integer,
+        ?strategy: strategy,
+        ?filter: filter?,
+        **untyped
+      ) ?{ (untyped field) [self: _Field] -> void } -> untyped
     end
   end
 end

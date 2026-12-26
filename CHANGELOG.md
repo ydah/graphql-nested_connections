@@ -2,6 +2,7 @@
 
 ### Added
 
+- `top_one :latest_comment, Types::CommentType, association: :comments, order: { created_at: :desc }` returns the first child of each parent, in one query for all parents
 - A `filter:` that does not take the children and the context raises a `ConfigurationError` when the field is defined
 - RBS signatures of the public API, with which Steep finds a misspelled strategy or direction
 - `object.items.average(:rating)` in a connection type, and `sum`, `minimum` and `maximum`, run one query for all parents. They raised `NoMethodError`
@@ -22,6 +23,7 @@
 
 ### Changed
 
+- `top_n` reads no more than `limit:` rows per parent; it read one more to know whether there are others, which a list does not tell
 - The operations of a `multiplex` load a field together, unless it has a `filter:` or its node type defines `scope_items`. Five operations that select the comments and their `totalCount` run 2 queries for them instead of 10
 - `verify!` finds a schema without `use GraphQL::Dataloader`, in which every query of these fields failed on the legacy runtime
 - Loading a page makes 20% fewer objects. 20 children for each of 100 parents, with `nodes { id body }`, take 27 ms instead of 32 ms on SQLite

@@ -293,12 +293,29 @@ RSpec.describe "nested connections on both runtimes" do
     expect_sql_on_both(3, query)
   end
 
+  it "returns one child, or null, per parent in one query with top_one" do
+    create_post(3, title: "a")
+    create_post(0, title: "b")
+    query = "{ posts { latestComment { body } } }"
+    expect(run_both(query)["data"]["posts"].map { |post| post["latestComment"] })
+      .to eq([{ "body" => "a-c2" }, nil])
+    expect_sql_on_both(2, query)
+    rows = []
+    record = ->(event) { rows << event.payload[:rows] }
+    ActiveSupport::Notifications.subscribed(record, GraphQL::NestedConnections::EVENT) { AppSchema.execute(query) }
+    expect(rows).to eq([1])
+  end
+
   it "returns top_n children per parent in one query" do
     create_post(3, title: "a")
     create_post(1, title: "b")
     query = "{ posts { latestComments { body } } }"
     posts = run_both(query)["data"]["posts"]
     expect(posts.map { |p| p["latestComments"].map { |c| c["body"] } }).to eq([%w[a-c2 a-c1], %w[b-c0]])
+    rows = []
+    record = ->(event) { rows << event.payload[:rows] }
+    ActiveSupport::Notifications.subscribed(record, GraphQL::NestedConnections::EVENT) { AppSchema.execute(query) }
+    expect(rows).to eq([3])
     expect_sql_on_both(2, query)
   end
 end

@@ -25,8 +25,8 @@ module GraphQL
     autoload :Source, "graphql/nested_connections/source"
     autoload :Target, "graphql/nested_connections/target"
 
-    # Checks every nested_connection and top_n field reachable from the schema, so a misconfiguration fails at boot
-    # or in a test instead of on the first request.
+    # Checks every nested_connection, top_n and top_one field reachable from the schema, so a misconfiguration fails at
+    # boot or in a test instead of on the first request.
     def self.verify!(schema)
       fields = schema.types.each_value.flat_map { |type| type.kind.fields? ? type.fields.values : [] }
       configs = fields.flat_map do |field|

@@ -28,6 +28,7 @@ module GraphQL
 
       def items = Items.new(connection: self)
       def nodes = page[0]
+      def first_node = nodes.first
       def has_next_page = page[1]
       def has_previous_page = page[2]
       def cursor_for(item) = CursorCodec.encode(context, @batch.target, @parent_key, item)

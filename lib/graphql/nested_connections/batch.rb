@@ -22,12 +22,14 @@ module GraphQL
 
       def strategy = @config.strategy(target)
 
-      # { parent key => records }, holding one row past the page when there are more in the direction it was read.
+      # { parent key => records }, holding one row past the page when there are more in the direction it was read. A
+      # list does not tell whether there are more.
       def rows
         once(:rows) do
           rows = {}
+          limit = @config.limit || (@plan.size + 1)
           slices(@parents.keys, @config.strategy(target)).each do |keys|
-            load_rows(Query.page(strategy, @base, target, @plan, @after, @before, keys), rows)
+            load_rows(Query.page(strategy, @base, target, @plan, @after, @before, keys, limit), rows)
           end
           preload(rows.values.flatten)
           rows

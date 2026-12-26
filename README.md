@@ -40,6 +40,10 @@ class Types::PostType < Types::BaseObject
     association: :comments,
     order: { created_at: :desc, id: :desc },
     limit: 3
+
+  top_one :latest_comment, Types::CommentType,   # or null
+    association: :comments,
+    order: { created_at: :desc, id: :desc }
 end
 
 class AppSchema < GraphQL::Schema
@@ -124,7 +128,9 @@ as 0. Unlike graphql-ruby, a field with
 neither `max_page_size` nor `default_page_size` (on the field or the schema) raises `ConfigurationError` instead of
 loading every row.
 
-`top_n` takes `filter:` too, and `limit:` instead of page arguments and returns a plain list.
+`top_n` takes `filter:` too, and `limit:` instead of page arguments and returns a plain list. `top_one` returns the first
+child alone, or `null` for a parent without children. A `has_one :latest_comment, -> { order(created_at: :desc) }` in
+place of it would load every comment of all posts when Rails preloads it.
 
 ### Letting the client choose the order
 

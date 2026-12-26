@@ -139,6 +139,13 @@ RSpec.describe GraphQL::NestedConnections::Config do
       .not_to raise_error
   end
 
+  it "rejects a list type for top_one" do
+    type = Class.new(Types::BaseObject) { graphql_name "Post" }
+    type.top_one(:latest, [Types::CommentType], association: :comments)
+    config = type.nested_connection_configs[:latest][nil]
+    expect { config.verify!(AppSchema) }.to raise_error(error, /top_one returns one object, use top_n for a list/)
+  end
+
   it "rejects a type whose model it cannot find" do
     schema = schema_with
     schema.query.fields["posts"].type.unwrap.graphql_name("Nothing")

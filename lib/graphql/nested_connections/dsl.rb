@@ -2,7 +2,7 @@
 
 module GraphQL
   module NestedConnections
-    # Extend a GraphQL object type with this to get nested_connection and top_n.
+    # Extend a GraphQL object type with this to get nested_connection, top_n and top_one.
     module DSL
       # { field name => { name of the order => Config } }, where the name is nil for a field without orders:.
       def nested_connection_configs
@@ -45,31 +45,38 @@ module GraphQL
         field
       end
 
-      def top_n(name, type, limit:, association: name, order: {}, model: nil, max_parents_per_query: 1000,
-                strategy: :auto, filter: nil, **, &)
+      def top_n(name, type, limit:, **, &)
         unless limit.is_a?(Integer) && !limit.negative?
           raise ConfigurationError, "#{graphql_name}.#{name}: limit must be an Integer, 0 or more, got #{limit.inspect}"
         end
 
+        top(name, type, limit, :nodes, **, &)
+      end
+
+      # The first child in the order, or nil.
+      def top_one(name, type, **, &) = top(name, type, 1, :first_node, **, &)
+
+      private
+
+      def top(name, type, limit, result, association: name, order: {}, model: nil, max_parents_per_query: 1000,
+              strategy: :auto, filter: nil, **, &)
         batch_method = :"__nc_#{name}"
         field = field(name, type, resolve_batch: batch_method, scope: false, **, &)
         config = Config.new(field: field, association: association, order: order, model: model, cursor_scope: :parent,
                             max_parents_per_query: max_parents_per_query, strategy: strategy, limit: limit,
-                            filter: filter)
+                            filter: filter, single: result == :first_node)
         nested_connection_configs[field.original_name] = { nil => config }
 
         define_batch_method(batch_method) do |objects, context, **arguments|
           plan = Planner::Plan.new(first: limit, filter: config.filter_arguments(arguments))
-          BatchSource.load(config, objects, context, plan).map(&:nodes)
+          BatchSource.load(config, objects, context, plan).map(&result)
         end
         define_method(field.method_sym) do |**arguments|
           plan = Planner::Plan.new(first: limit, filter: config.filter_arguments(arguments))
-          Source.load_later(config, object, context, plan, &:nodes)
+          Source.load_later(config, object, context, plan, &result)
         end
         field
       end
-
-      private
 
       def add_order_argument(field, names)
         enum = Class.new(GraphQL::Schema::Enum)

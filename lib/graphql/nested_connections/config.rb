@@ -17,7 +17,7 @@ module GraphQL
                   :max_count
 
       def initialize(field:, association:, order:, model:, cursor_scope:, max_parents_per_query:, strategy: :auto,
-                     limit: nil, order_name: nil, filter: nil, counter_cache: false, max_count: nil)
+                     limit: nil, single: false, order_name: nil, filter: nil, counter_cache: false, max_count: nil)
         @field = field
         error!("strategy must be one of #{STRATEGIES}") unless STRATEGIES.include?(strategy)
         error!("cursor_scope must be one of #{CURSOR_SCOPES}") unless CURSOR_SCOPES.include?(cursor_scope)
@@ -39,6 +39,7 @@ module GraphQL
         @max_parents_per_query = max_parents_per_query
         @strategy = strategy
         @limit = limit
+        @single = single
         @order_name = order_name
         @filter = filter
         @counter_cache = counter_cache
@@ -123,8 +124,9 @@ module GraphQL
       end
 
       def verify_type!
-        return if field.type.list? == !limit.nil?
+        return if field.type.list? == (!limit.nil? && !@single)
 
+        error!("top_one returns one object, use top_n for a list") if @single
         error!("top_n returns a list, use nested_connection for a connection type") if limit
         error!("nested_connection returns a connection type, use top_n for a list")
       end
