@@ -64,6 +64,26 @@ With `use GraphQL::Dataloader::AsyncDataloader` instead of `GraphQL::Dataloader`
 as `comments` and `latest_comments`, run at the same time, each on a database connection of its own. It needs the
 `async` gem and `config.active_support.isolation_level = :fiber`.
 
+> [!WARNING]
+> With that isolation level, `connected_to(shard: ..., role: ...)` around a GraphQL query has no effect inside it, with
+> either dataloader. graphql-ruby resolves fields in fibers of their own, which do not inherit it, so all of the query's
+> fields, these included, silently read the default shard. If you switch shards or roles, hand them on:
+
+```ruby
+class AppDataloader < GraphQL::Dataloader::AsyncDataloader
+  def get_fiber_variables
+    super.merge(connection: { role: ApplicationRecord.current_role, shard: ApplicationRecord.current_shard })
+  end
+
+  def set_fiber_variables(variables)
+    ApplicationRecord.connecting_to(**variables[:connection]) # until this fiber ends
+    super(variables.except(:connection))
+  end
+end
+```
+
+Then write `use AppDataloader` in the schema. `ApplicationRecord` stands for the class that has your `connects_to`.
+
 Each loaded child is linked to its parent record, as `post.comments` would, so `comment.post` runs no query (when Rails
 knows the inverse association).
 
