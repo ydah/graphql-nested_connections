@@ -7,7 +7,13 @@ module GraphQL
       # Stands in for the relation of graphql-ruby's connections, whose size a total_count method usually returns.
       Items = Data.define(:connection) do
         def size = connection.total_count
-        def count(column = :all) = column == :all ? size : connection.aggregate(:count, column)
+
+        def count(column = :all)
+          raise ArgumentError, "count takes a column and no block, which would need every child" if block_given?
+
+          column == :all ? size : connection.aggregate(:count, column)
+        end
+
         def empty? = connection.none?
         def exists? = !empty?
 

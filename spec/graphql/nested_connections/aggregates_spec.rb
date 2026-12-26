@@ -42,6 +42,15 @@ RSpec.describe "Aggregates over the items of a connection" do
       .to eq([9, 0, 0, 4])
   end
 
+  it "refuses to count with a block, for which it would have to load every child" do
+    type = connection_type({})
+    type.field :good, Integer, resolve_legacy_instance_method: true
+    type.define_method(:good) { object.items.count { |note| note.score > 1 } }
+    create_notes(create_post(0), 1, 2)
+    expect { schema_with(:notes, type, order: { rank: :asc }).execute("{ posts { notes { good } } }") }
+      .to raise_error(ArgumentError, /count takes a column and no block/)
+  end
+
   it "counts the values of a column, and tells whether there are children" do
     posts = [[1, nil, 1], [], [nil]].map { |scores| create_post(0).tap { |post| create_notes(post, *scores) } }
     { count: %i[count score], all: %i[count all], distinct: [:count, Arel.sql("DISTINCT score")],

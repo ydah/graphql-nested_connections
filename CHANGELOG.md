@@ -43,6 +43,7 @@
 
 ### Fixed
 
+- `object.items.count { ... }` in a connection type raises an `ArgumentError`. It ignored the block and returned the number of all children
 - `object.items.count(:rating)` in a connection type counted the children without a rating too
 - A connection type that inherits its `edge_type` from another connection type failed in every query
 - A query that selects only fields of the application from the connection, and nothing of the page, no longer loads the page unless such a field reads it
