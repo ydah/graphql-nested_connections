@@ -291,6 +291,11 @@ field whose resolver method is inherited or comes from a module.
 Each batch emits `load.graphql_nested_connections` through `ActiveSupport::Notifications`, with `field`
 (`"Post.comments"`), `parents`, `rows`, `strategy`, and `count_query` (whether the count ran in the batch).
 
+### Type checking
+
+The gem ships RBS signatures of its public API. In a Steepfile, `library "graphql-nested_connections"`
+loads them. Classes of graphql-ruby are untyped in them.
+
 ## Supported versions
 
 | Dependency | Versions |

@@ -1,6 +1,60 @@
+# The public API. Classes of other gems, such as GraphQL::Schema, are untyped, because graphql ships no signatures.
 module GraphQL
   module NestedConnections
     VERSION: String
-    # See the writing guide of rbs: https://github.com/ruby/rbs#guides
+
+    class Error < StandardError
+    end
+
+    class ConfigurationError < Error
+    end
+
+    def self.verify!: (untyped schema) -> void
+
+    module DSL
+      type direction = :asc | :desc | :asc_nulls_first | :asc_nulls_last | :desc_nulls_first | :desc_nulls_last
+      type order = Hash[Symbol, direction]
+      type strategy = :auto | :window | :lateral | :union
+      # Gets the relation of the children, the query context and the arguments of the field, and returns a relation.
+      type filter = ^(untyped children, untyped context, **untyped) -> untyped
+
+      # What the block of `field` may call.
+      interface _Field
+        def argument: (Symbol name, untyped type, ?String description, **untyped) ?{ (?) -> void } -> untyped
+        def description: (?String text) -> untyped
+        def directive: (untyped directive, **untyped) -> untyped
+        def extension: (untyped extension, **untyped) -> untyped
+        def complexity: (?untyped complexity) -> untyped
+      end
+
+      # The other options are those of `field`.
+      def nested_connection: (
+        Symbol name,
+        untyped connection_type,
+        ?association: Symbol,
+        ?order: order,
+        ?orders: Hash[Symbol, order]?,
+        ?model: untyped,
+        ?cursor_scope: :parent | :global,
+        ?max_parents_per_query: Integer,
+        ?strategy: strategy,
+        ?filter: filter?,
+        ?counter_cache: bool,
+        **untyped
+      ) ?{ (untyped field) [self: _Field] -> void } -> untyped
+
+      def top_n: (
+        Symbol name,
+        untyped list_type,
+        limit: Integer,
+        ?association: Symbol,
+        ?order: order,
+        ?model: untyped,
+        ?max_parents_per_query: Integer,
+        ?strategy: strategy,
+        ?filter: filter?,
+        **untyped
+      ) ?{ (untyped field) [self: _Field] -> void } -> untyped
+    end
   end
 end

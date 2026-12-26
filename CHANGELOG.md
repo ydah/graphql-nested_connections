@@ -2,6 +2,7 @@
 
 ### Added
 
+- RBS signatures of the public API, with which Steep finds a misspelled strategy or direction
 - `counter_cache: true` takes `totalCount` from the association's counter cache
 - `last` and `before`
 - `order:` and `orders:` take nullable columns, which raised `ConfigurationError`
