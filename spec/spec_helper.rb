@@ -2,6 +2,9 @@
 
 require "graphql/nested_connections"
 
+# So that the weekly run against the development version of Rails names what a later one removes.
+ActiveRecord.deprecator.behavior = :raise
+
 DB_CONFIGS = {
   "sqlite3" => { adapter: "sqlite3", database: ":memory:" },
   "postgresql" => { adapter: "postgresql", database: "nested_connections_test" },

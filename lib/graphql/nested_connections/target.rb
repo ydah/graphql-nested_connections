@@ -28,7 +28,7 @@ module GraphQL
 
       # The columns of the page and count queries that tell which parent a row belongs to.
       def owners
-        table, names = through? ? [Arel::Table.new(PAIRS), owner_aliases] : [klass.arel_table, @owner_columns]
+        table, names = through? ? [Query.derived(PAIRS), owner_aliases] : [klass.arel_table, @owner_columns]
         names.map { |name| table[name] }
       end
 

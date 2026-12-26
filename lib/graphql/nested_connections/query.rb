@@ -33,20 +33,23 @@ module GraphQL
         [rows.where(bound), relation.where(attribute.eq(nil))]
       end
 
+      # The rows of a query that the FROM clause calls by this name. Rails 8.2 deprecates Arel::Table.new(name).
+      def self.derived(name) = Arel::Nodes::TableAlias.new(nil, name)
+
       # Ranks every child of the parents, then cuts.
       def self.window(parts, target, order, limit, keys)
         table = target.klass.arel_table
         window = Arel::Nodes::Window.new.partition(target.owners).order(*order_nodes(table, order))
         rank = Arel::Nodes::NamedFunction.new("ROW_NUMBER", []).over(window).as(RANK)
         columns = [table[Arel.star], *(target.owners if target.through?), rank]
-        page = Arel::Table.new(PAGE)
+        page = derived(PAGE)
         pages(target, target.for_parents(parts.sole, keys).select(columns), PAGE)
           .where(page[RANK].lteq(limit)).order(page[RANK].asc)
       end
 
       # Runs one LIMIT per parent, so an index on the parent's key and the order stops after the page.
       def self.lateral(parts, target, order, limit, keys)
-        parents = Arel::Table.new("__nc_parents")
+        parents = derived("__nc_parents")
         same_key = target.owners.zip(target.owner_aliases).map { |owner, name| owner.eq(parents[name]) }.reduce(:and)
         children = limited(parts.map { |part| part.where(same_key) }, target, order, limit)
         limited_pages("(#{target.parents(keys).to_sql}) __nc_parents CROSS JOIN LATERAL (#{children}) #{PAGE}",
@@ -76,13 +79,13 @@ module GraphQL
       end
 
       def self.limited_pages(from, target, order)
-        pages(target, from).order(*order_nodes(Arel::Table.new(PAGE), order))
+        pages(target, from).order(*order_nodes(derived(PAGE), order))
       end
 
       # The pages one after another. The inner query has the condition on the type of an STI class already, and this one
       # has no table of that name.
       def self.pages(target, *from)
-        page = Arel::Table.new(PAGE)
+        page = derived(PAGE)
         target.klass.unscoped.unscope(where: target.klass.inheritance_column).from(*from).select(page[Arel.star])
               .order(*target.owners.map { |owner| page[owner.name].asc })
       end
@@ -112,7 +115,7 @@ module GraphQL
       end
 
       def self.lateral_count(base, target, keys)
-        parents = Arel::Table.new("__nc_parents")
+        parents = derived("__nc_parents")
         same_key = target.owners.zip(target.owner_aliases).map { |owner, name| owner.eq(parents[name]) }.reduce(:and)
         "SELECT __nc_parents.*, #{COUNT} FROM (#{target.parents(keys).to_sql}) __nc_parents CROSS JOIN LATERAL " \
           "(SELECT COUNT(*) AS #{COUNT} FROM (#{base.where(same_key).to_sql}) #{PAGE}) __nc_counts"

@@ -43,7 +43,7 @@
 
 ### Fixed
 
-- Every field raised a `NoMethodError` with the development version of Rails 8.2, which no longer has two methods of Active Record that the gem used
+- Every field raised a `NoMethodError` with the development version of Rails 8.2, which no longer has two methods of Active Record that the gem used, and one that it uses gave a deprecation warning
 - `object.items.count { ... }` in a connection type raises an `ArgumentError`. It ignored the block and returned the number of all children
 - `object.items.count(:rating)` in a connection type counted the children without a rating too
 - A connection type that inherits its `edge_type` from another connection type failed in every query
