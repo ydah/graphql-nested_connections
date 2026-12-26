@@ -47,7 +47,7 @@ RSpec.describe GraphQL::NestedConnections::Config do
   end
 
   it "rejects an unknown order direction" do
-    expect { verify(order: { created_at: :sideways }) }.to raise_error(error, /must be :asc or :desc/)
+    expect { verify(order: { created_at: :sideways }) }.to raise_error(error, /must be :asc or :desc.*got :sideways/)
   end
 
   it "rejects an order that is not a Hash" do
@@ -55,10 +55,11 @@ RSpec.describe GraphQL::NestedConnections::Config do
   end
 
   it "rejects values that would only fail in a query" do
-    { filter: :rank, max_parents_per_query: 0, limit: "3" }.each do |name, value|
-      expect do
-        schema_with(name => value)
-      end.to raise_error(error, /Post.comments: #{name} must be .*got #{value.inspect}/)
+    { filter: [:rank], max_parents_per_query: [0, "9"], limit: ["3"] }.each do |name, values|
+      values.each do |value|
+        expect { schema_with(name => value) }
+          .to raise_error(error, /Post.comments: #{name} must be .*got #{value.inspect}/)
+      end
     end
     [-1, 1.5, nil].each { |limit| expect { schema_with(limit: limit) }.to raise_error(error, /limit must be/) }
     expect { schema_with(limit: 0) }.not_to raise_error
@@ -205,10 +206,12 @@ RSpec.describe GraphQL::NestedConnections::Config do
     query_type = AppSchema.query
     bare = Class.new(GraphQL::Schema) { query query_type }
     expect { GraphQL::NestedConnections.verify!(bare) }.to raise_error(error, /needs `use GraphQL::Dataloader`/)
-    only_next = Class.new(GraphQL::Schema) do
-      query query_type
-      use GraphQL::Execution::Next
+    [GraphQL::Dataloader, GraphQL::Execution::Next].each do |plugin|
+      schema = Class.new(GraphQL::Schema) do
+        query query_type
+        use plugin
+      end
+      expect { GraphQL::NestedConnections.verify!(schema) }.not_to raise_error
     end
-    expect { GraphQL::NestedConnections.verify!(only_next) }.not_to raise_error
   end
 end

@@ -108,11 +108,16 @@ RSpec.describe "filter: of a nested connection" do
 
     it "finds a filter that does not take the arguments of the field" do
       none = Class.new { def call(comments, _context) = comments }.new
-      [->(comments, _context) { comments }, ->(comments, _context, spma: nil) { spma ? nil : comments }, none]
+      typo = ->(comments, _context, spma: nil) { spma ? nil : comments }
+      # Ruby does not turn keywords into a Hash for a method that has keywords of its own.
+      both = [->(comments, _context, _hash = {}, spma: nil) { spma ? nil : comments },
+              ->(comments, _context, _hash = {}, spma:) { spma ? nil : comments }]
+      [->(comments, _context) { comments }, typo, none, *both]
         .each { |filter| expect { verify(filter) }.to raise_error(error, /does not take the arguments \[:spam\]/) }
 
       one = Class.new { def call(comments, _context, spam: nil) = comments.where(spam: spam) }.new
-      [by_spam, ->(comments, _context, **) { comments }, ->(comments, _context, _arguments = {}) { comments }, one]
+      hash = ->(comments, _context, _arguments = {}) { comments }
+      [by_spam, ->(comments, _context, **) { comments }, ->(*all) { all.first }, hash, one]
         .each { |filter| expect { verify(filter) }.not_to raise_error }
     end
 
