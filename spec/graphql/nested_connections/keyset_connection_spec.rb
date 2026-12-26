@@ -1,0 +1,132 @@
+# frozen_string_literal: true
+
+RSpec.describe GraphQL::NestedConnections::KeysetConnection do
+  let(:relation) { { value: Comment.order(created_at: :desc) } }
+  let(:schema) { schema_for(relation) }
+
+  before { create_post(7) }
+
+  def schema_for(relation, type = Types::CommentConnection, **options)
+    query_type = Class.new(Types::BaseObject) do
+      graphql_name "Query"
+      field :items, type, null: false, resolve_static: true, **options
+      define_singleton_method(:items) { |_context| relation[:value] }
+      define_method(:items) { relation[:value] }
+    end
+    Class.new(GraphQL::Schema) do
+      query query_type
+      use GraphQL::Dataloader
+      use GraphQL::Execution::Next
+      default_max_page_size 3
+      connections.add(ActiveRecord::Relation, GraphQL::NestedConnections::KeysetConnection)
+    end
+  end
+
+  def execute(arguments = "first: 3", select = "edges { cursor node { body } } pageInfo { hasNextPage }")
+    query = "{ items(#{arguments}) { #{select} } }"
+    results = %i[execute execute_next].map { |runtime| schema.public_send(runtime, query).to_h }
+    expect(results.first).to eq(results.last)
+    results.first
+  end
+
+  def bodies(result) = result.dig("data", "items", "edges").map { |edge| edge.dig("node", "body") }
+
+  it "neither repeats nor skips rows that others add or delete between the pages" do
+    first = execute
+    expect(bodies(first)).to eq(%w[post-c6 post-c5 post-c4])
+    create_post(2, title: "new", created_at: Time.utc(2027))
+    Comment.where(body: "post-c5").delete_all
+    cursor = first.dig("data", "items", "edges", 2, "cursor")
+    expect(bodies(execute("first: 3, after: #{cursor.inspect}"))).to eq(%w[post-c3 post-c2 post-c1])
+  end
+
+  # Every page of every size from every cursor, compared with the same page cut from all rows.
+  def expect_pages_of(relation)
+    all = relation.to_a
+    context = GraphQL::Query.new(schema, "{ __typename }").context
+    connect = ->(**page) { described_class.new(relation, context: context, max_page_size: 50, **page) }
+    more = ->(page) { [page.has_previous_page, page.has_next_page] }
+    cursors = all.map { |row| connect.call.cursor_for(row) }
+    [nil, *all.each_index].product([nil, *all.each_index], [1, 2, 20]) do |after, before, size|
+      range = all[(after ? after + 1 : 0)...(before || all.size)] || []
+      cut = { after: after && cursors[after], before: before && cursors[before] }
+      left_out = range.size > size
+      first = connect.call(first: size, **cut)
+      last = connect.call(last: size, **cut)
+      expect([first, last].map(&:nodes)).to eq([range.first(size), range.last(size)])
+      expect(more.call(first)).to eq([!after.nil?, !before.nil? || left_out])
+      expect(more.call(last)).to eq([!after.nil? || left_out, !before.nil?])
+    end
+  end
+
+  it "pages like the whole list, with ties and NULLs at either end" do
+    [2, nil, 1, 2, nil, 1].each { |weight| Tag.create!(name: "t", weight: weight) }
+    expect_pages_of(Tag.order(:name, :id))
+    expect_pages_of(Post.last.comments.order(:created_at))
+    %i[asc desc].each do |direction|
+      weight = Tag.arel_table[:weight].public_send(direction)
+      [weight, weight.nulls_first, weight.nulls_last].each { |order| expect_pages_of(Tag.order(order, :id)) }
+    end
+  end
+
+  it "keeps joins, distinct, eager loading and the conditions of the relation" do
+    create_post(2, title: "other")
+    joined = Comment.joins(:post).where(posts: { title: "post" })
+    [joined, joined.distinct, joined.eager_load(:post)].each { |rows| expect_pages_of(rows.order(:body, :id)) }
+    relation[:value] = Comment.includes(:post).order(:id)
+    expect { execute("first: 1", "nodes { body }") }.to make_sql_queries(4) # two in each runtime
+  end
+
+  it "takes an order as Active Record keeps it" do
+    orders = ["created_at DESC", "comments.created_at desc, comments.id DESC", { created_at: :desc },
+              Comment.arel_table[:created_at].desc, Arel.sql("created_at DESC")]
+    pages = orders.map do |order|
+      relation[:value] = Comment.order(order)
+      execute
+    end
+    expect(pages.uniq.size).to eq(1)
+    relation[:value] = Comment.order(created_at: :asc).reverse_order
+    expect(execute).to eq(pages.first)
+    relation[:value] = Comment.all
+    expect(bodies(execute("first: 1"))).to eq(%w[post-c0])
+  end
+
+  it "counts all rows, and runs no page query for the count alone" do
+    expect { expect(execute("first: 3", "totalCount").dig("data", "items", "totalCount")).to eq(7) }
+      .to make_sql_queries(2) # one in each runtime
+  end
+
+  it "pages a single field that returns it" do
+    expected = execute
+    schema.connections.add(ActiveRecord::Relation, GraphQL::Pagination::ActiveRecordRelationConnection)
+    expect(execute).not_to eq(expected)
+    rows = relation[:value]
+    allow(relation).to receive(:[]) { described_class.new(rows) }
+    expect(execute).to eq(expected)
+  end
+
+  it "answers a cursor that is not one of this order with an error" do
+    cursor = execute.dig("data", "items", "edges", 0, "cursor")
+    relation[:value] = Comment.order(:created_at)
+    [cursor, "nonsense"].each do |given|
+      result = execute("first: 3, after: #{given.inspect}", "nodes { body }")
+      expect(result["errors"].map { |error| error["message"] }).to eq(["Invalid cursor"])
+    end
+  end
+
+  it "says why it cannot page a relation" do
+    {
+      Comment.order("LOWER(body)") => /Query.items: can only order by columns of comments, got "LOWER\(body\)"/,
+      Comment.joins(:post).order("posts.title") => /columns of comments, got "posts.title"/,
+      Comment.joins(:post).order(Post.arel_table[:title].asc) => /columns of comments, got .*title/,
+      Comment.order("bodi") => /comments.bodi does not exist. Did you mean body\?/,
+      Comment.limit(5) => /cannot page a relation with a limit or offset/
+    }.each do |rows, message|
+      relation[:value] = rows
+      expect { schema.execute("{ items { nodes { body } } }") }
+        .to raise_error(GraphQL::NestedConnections::ConfigurationError, message)
+    end
+    unlimited = schema_for({ value: Comment.all }, max_page_size: nil)
+    expect { unlimited.execute("{ items { nodes { body } } }") }.to raise_error(/Query.items: set max_page_size/)
+  end
+end

@@ -2,6 +2,7 @@
 
 ### Added
 
+- `connections.add(ActiveRecord::Relation, GraphQL::NestedConnections::KeysetConnection)` pages lists without a parent, such as `Query.posts`, by the values of their order instead of by OFFSET, so that rows added or deleted between two pages are neither repeated nor skipped
 - `top_one :latest_comment, Types::CommentType, association: :comments, order: { created_at: :desc }` returns the first child of each parent, in one query for all parents
 - A `filter:` that does not take the children and the context raises a `ConfigurationError` when the field is defined
 - RBS signatures of the public API, with which Steep finds a misspelled strategy or direction

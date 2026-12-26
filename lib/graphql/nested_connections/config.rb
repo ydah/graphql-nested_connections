@@ -215,10 +215,11 @@ module GraphQL
         reflection = parent_class._reflect_on_association(association) if habtm?(reflection)
         unless reflection
           error!("#{parent_class.name} has no association #{association.inspect}" \
-                 "#{suggest(association, parent_class.reflections.keys)}")
+                 "#{OrderedTable.suggest(association, parent_class.reflections.keys)}")
         end
         verify_reflection!(reflection)
-        target = Target.new(parent_class, reflection, full_order(reflection.klass), @order_name)
+        order = OrderedTable.full_order(reflection.klass, self.order) { |message| error!(message) }
+        target = Target.new(parent_class, reflection, order, @order_name)
         if counter_cache? && !target.counter_cache_column
           error!("counter_cache: #{association} has no active counter cache in #{parent_class.name}")
         end
@@ -255,36 +256,6 @@ module GraphQL
         error!("the scope of #{step.name} depends on the parent record, so it cannot be loaded in one query")
       end
 
-      def full_order(klass)
-        error!("#{klass.name} has no primary key") unless klass.primary_key
-        direction = Query.descending?(order.values.last || :asc) ? :desc : :asc
-        columns = Array(klass.primary_key).to_h { |column| [column, direction] }
-        columns = order.merge(columns) { |_, given, _| given }
-        columns.each_key do |column|
-          definition = klass.columns_hash[column]
-          error!("#{klass.table_name}.#{column} does not exist#{suggest(column, klass.column_names)}") unless definition
-          if definition.null && Array(klass.primary_key).include?(column)
-            error!("primary key column #{klass.table_name}.#{column} must be NOT NULL")
-          end
-          if inexact?(klass, definition)
-            error!("a cursor cannot hold the exact value of #{klass.table_name}.#{column} (#{definition.sql_type})")
-          end
-        end
-        columns.to_a
-      end
-
-      # Active Record reads a JSON null and an empty range as nil, and quotes the others in a way that PostgreSQL does
-      # not compare with the column.
-      INEXACT = %i[binary json jsonb hstore money int4range int8range numrange daterange tsrange tstzrange].freeze
-      private_constant :INEXACT
-
-      # MySQL sorts ENUM and SET by the position of the value, but compares them with a string by their text.
-      # Single precision: the database compares the digits it printed as a double, and they are not equal.
-      def inexact?(klass, column)
-        INEXACT.include?(column.type) || column.try(:array) || column.sql_type.match?(/\A(enum|set)\(/i) ||
-          (column.sql_type.match?(/\A(real|float)/i) && !klass.with_connection(&:adapter_name).match?(/sqlite/i))
-      end
-
       def warn_missing_index(target)
         model, keys, order = target.wanted_index
         return if model.nil? || target.indexes.any? { |columns| covers?(columns, keys, order) }
@@ -299,11 +270,6 @@ module GraphQL
       def covers?(columns, keys, order)
         columns.first(keys.size).map(&:first).sort == keys.sort &&
           [order, Query.reverse(order)].include?(columns.drop(keys.size).first(order.size))
-      end
-
-      def suggest(name, names)
-        similar = DidYouMean::SpellChecker.new(dictionary: names).correct(name.to_s)
-        ". Did you mean #{similar.join(" or ")}?" if similar.any?
       end
 
       def error!(message)

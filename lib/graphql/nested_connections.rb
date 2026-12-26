@@ -2,6 +2,7 @@
 
 require "json"
 require "securerandom"
+require "zlib"
 require "active_record"
 require "graphql"
 require_relative "nested_connections/version"
@@ -18,7 +19,9 @@ module GraphQL
     autoload :Config, "graphql/nested_connections/config"
     autoload :CursorCodec, "graphql/nested_connections/cursor_codec"
     autoload :DSL, "graphql/nested_connections/dsl"
+    autoload :KeysetConnection, "graphql/nested_connections/keyset_connection"
     autoload :Loader, "graphql/nested_connections/loader"
+    autoload :OrderedTable, "graphql/nested_connections/ordered_table"
     autoload :Planner, "graphql/nested_connections/planner"
     autoload :PreloadedConnection, "graphql/nested_connections/preloaded_connection"
     autoload :Query, "graphql/nested_connections/query"

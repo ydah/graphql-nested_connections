@@ -13,12 +13,17 @@ module GraphQL
 
       def self.page(strategy, base, target, plan, after, before, keys, limit)
         split = strategy != :window && target.split_nulls?
-        parts = [base]
-        [[after, target.order], [before, reverse(target.order)]].each do |cursor, order|
-          parts = parts.flat_map { |part| beyond_cursor(part, target, order, cursor.values, split) } if cursor
-        end
+        parts = between_cursors(base, target, after, before, split)
         order = plan.backward? ? reverse(target.order) : target.order
         public_send(strategy, parts, target, order, limit, keys)
+      end
+
+      def self.between_cursors(relation, target, after, before, split)
+        [[after, target.order], [before, reverse(target.order)]].reduce([relation]) do |parts, (cursor, order)|
+          next parts unless cursor
+
+          parts.flat_map { |part| beyond_cursor(part, target, order, cursor.values, split) }
+        end
       end
 
       # The relations that together have the rows after the cursor. Two when NULLs follow the values and split is true:

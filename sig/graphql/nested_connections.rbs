@@ -11,6 +11,12 @@ module GraphQL
 
     def self.verify!: (untyped schema) -> void
 
+    # For connections.add(ActiveRecord::Relation, ...), or to return from a resolver.
+    class KeysetConnection
+      def initialize: (untyped relation, **untyped) -> void
+      def total_count: () -> Integer
+    end
+
     module DSL
       type direction = :asc | :desc | :asc_nulls_first | :asc_nulls_last | :desc_nulls_first | :desc_nulls_last
       type order = Hash[Symbol, direction]

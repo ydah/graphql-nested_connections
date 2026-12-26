@@ -4,23 +4,19 @@ module GraphQL
   module NestedConnections
     # How one parent model reaches the children of one field. `holder` is the reflection whose table holds the parent's
     # key: the association itself, or the first of those it goes through.
-    class Target
+    class Target < OrderedTable
       OWNER = "__nc_owner"
       LINK = "__nc_link"
       PAIRS = "__nc_pairs"
 
-      attr_reader :klass, :order, :order_name
-
       def initialize(parent_class, reflection, order, order_name = nil)
+        super(reflection.klass, order, order_name)
         @parent_class = parent_class
         @reflection = reflection
         @through = reflection.through_reflection
         @source = reflection.source_reflection if @through
         @holder = reflection
         @holder = @holder.through_reflection while @holder.through_reflection?
-        @klass = reflection.klass
-        @order = order.map { |column, direction| [column, simplify(column, direction)] }
-        @order_name = order_name
         @parent_columns, @owner_columns = join_columns(@holder)
       end
 
@@ -167,30 +163,6 @@ module GraphQL
       # Half of that leaves room for scopes. It also allows 500 SELECTs in a UNION ALL.
       def max_parents(strategy = nil) = (500 if sqlite? && (@owner_columns.size > 1 || strategy == :union))
 
-      def sqlite? = adapter.match?(/sqlite/i)
-
-      # An infinite number or NaN for a condition, or nil when the column cannot have it. Active Record would quote it
-      # as a text on SQLite, where every number is less than a text.
-      def float(value, type)
-        return if value.nan? && type.type != :float
-        return value if adapter.match?(/postg/i)
-
-        Arel.sql(value.positive? ? "9e999" : "-9e999") if sqlite? && value.infinite?
-      end
-
-      def nullable?(column) = klass.columns_hash[column].null
-
-      # Whether NULL comes after every value. By itself PostgreSQL takes it for the largest value, the others for the
-      # smallest.
-      def nulls_last?(column, direction)
-        return false if !nullable?(column) || direction.end_with?("nulls_first")
-
-        direction.end_with?("nulls_last") || (direction == :asc) == adapter.match?(/postg/i)
-      end
-
-      # Not on MySQL, whose range scan takes "or NULL", and which sorts all NULLs of a parent in a query of their own.
-      def split_nulls? = adapter.match?(/postg/i)
-
       # [[column, direction], ...] of every index that the queries can use.
       def indexes
         model = @holder.klass
@@ -222,12 +194,6 @@ module GraphQL
         @inverse = through? ? nil : @reflection.inverse_of&.name
       end
 
-      # Without the place of NULL where that is the database's own, or the column has none.
-      def simplify(column, direction)
-        plain = Query.descending?(direction) ? :desc : :asc
-        nulls_last?(column, direction) == nulls_last?(column, plain) ? plain : direction
-      end
-
       # [type of the column that holds the parent's key, type of the key in the parent's own table], for every column.
       def key_types
         @key_types ||= @owner_columns.zip(@parent_columns).map do |owner, parent|
@@ -243,8 +209,6 @@ module GraphQL
         named = ->(sql) { @holder.klass.column_names.select { |name| sql.match?(/\b#{Regexp.escape(name)}\b/) } }
         (named.call(index_condition) - named.call(association) - holder_keys).empty?
       end
-
-      def adapter = klass.with_connection(&:adapter_name)
 
       def holder_keys = [@holder.type, *@owner_columns].compact
 

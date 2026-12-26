@@ -245,6 +245,40 @@ others are `nil`. `object.items.count(:rating)` counts the children that have a 
 `exists?` tell whether there are children, without a query of their own when the first page is loaded. Because the
 methods are the same as for a relation, the type also works for fields that this gem does not load.
 
+### Lists without a parent
+
+graphql-ruby pages a list such as `posts(first: 10)` by OFFSET: its cursors say how many rows came before. A row that is
+added between two pages then makes the next page repeat one, a deleted row makes it skip one, and the database reads all
+rows before the page. One line in the schema pages every relation by the values of its order instead, with the same
+cursors as the nested connections:
+
+```ruby
+class AppSchema < GraphQL::Schema
+  connections.add(ActiveRecord::Relation, GraphQL::NestedConnections::KeysetConnection)
+end
+
+class Types::QueryType < Types::BaseObject
+  field :posts, Types::PostType.connection_type, null: false, max_page_size: 50
+
+  def posts = Post.where(published: true).order(created_at: :desc)
+end
+```
+
+For one field only, leave out that line and return `GraphQL::NestedConnections::KeysetConnection.new(relation)`.
+
+With an index on the order, `created_at DESC, id DESC` here, a page of 20 after 200,000 rows took 1.2 ms on PostgreSQL
+instead of 7.7 ms. The first page took the same time as before.
+
+- The order has to consist of columns of the relation's own table, which a client's cursor must be able to hold (see
+  [Limitations](#limitations)). An SQL expression, a column of a joined table, and a `limit` or `offset` raise
+  `ConfigurationError`. The primary key is appended when missing. A relation without an order is paged by it.
+- A join that returns a row several times needs `distinct`, because a cursor names a row and not its copies.
+- A cursor from another order, or from before you added the line, is an `Invalid cursor`.
+- `totalCount` needs no method in the connection type. It runs a `COUNT`.
+
+To keep OFFSET for a field whose order this gem cannot page by, return
+`GraphQL::Pagination::ActiveRecordRelationConnection.new(relation)` from it.
+
 ### Strategies
 
 | `strategy:` | Page query | Databases |

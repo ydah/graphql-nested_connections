@@ -17,6 +17,17 @@ module GraphQL
         # Only last: rank from the end, so the database can stop after the last rows.
         def backward? = first.nil?
         def size = first || last
+
+        # [nodes, whether there is a next page, a previous page] of rows that were read up to one past the page. On the
+        # other side of a cursor there is always at least the row the cursor points at.
+        def cut(rows, after, before)
+          nodes = rows.first(size)
+          more = rows.size > nodes.size
+          return [nodes.reverse, !before.nil?, !after.nil? || more] if backward?
+
+          page = last ? nodes.last(last) : nodes
+          [page, !before.nil? || more, !after.nil? || page.size < nodes.size]
+        end
       end
 
       # Keeps the arguments that a connection extension takes away from the field's method. lookahead.arguments has them

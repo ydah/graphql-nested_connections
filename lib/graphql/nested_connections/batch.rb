@@ -73,16 +73,7 @@ module GraphQL
       # Whether #counts ran a query.
       def count_query? = @count_query == true
 
-      # On the other side of a cursor there is always at least the row the cursor points at.
-      def page(key)
-        rows = self.rows.fetch(key, [])
-        nodes = rows.first(@plan.size)
-        more = rows.size > nodes.size
-        return [nodes.reverse, !@before.nil?, !@after.nil? || more] if @plan.backward?
-
-        page = @plan.last ? nodes.last(@plan.last) : nodes
-        [page, !@before.nil? || more, !@after.nil? || page.size < nodes.size]
-      end
+      def page(key) = @plan.cut(rows.fetch(key, []), @after, @before)
 
       private
 
