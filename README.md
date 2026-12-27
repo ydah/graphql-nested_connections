@@ -232,9 +232,13 @@ rating of a product:
 ```ruby
 class Types::ReviewConnection < GraphQL::Types::Relay::BaseConnection
   edge_type(Types::ReviewType.edge_type)
-  field :average_rating, Float, resolve_legacy_instance_method: true # Execution::Next needs this option
+  field :average_rating, Float, resolve_each: true
 
-  def average_rating = object.items.average(:rating)
+  # Execution::Next calls this one.
+  def self.average_rating(connection, context) = connection.items.average(:rating)
+
+  # The legacy runtime calls this one.
+  def average_rating = self.class.average_rating(object, context)
 end
 ```
 

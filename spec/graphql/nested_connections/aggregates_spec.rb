@@ -8,8 +8,9 @@ RSpec.describe "Aggregates over the items of a connection" do
       edge_type(Types::RecordType.edge_type)
       field :total_count, Integer, null: false
       fields.each do |name, (operation, column)|
-        field name, GraphQL::Types::JSON, resolve_legacy_instance_method: true
-        define_method(name) { object.items.public_send(*[operation, column].compact) }
+        field name, GraphQL::Types::JSON, resolve_each: true
+        define_singleton_method(name) { |connection, _| connection.items.public_send(*[operation, column].compact) }
+        define_method(name) { self.class.public_send(name, object, context) }
       end
     end
   end
