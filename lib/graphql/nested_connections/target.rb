@@ -159,6 +159,9 @@ module GraphQL
         end
       end
 
+      # SQLite collects the ids of the through table again for every part.
+      def split? = super && !(sqlite? && through?)
+
       # SQLite allows expressions 1000 levels deep, and Active Record's condition on several columns takes one per key.
       # Half of that leaves room for scopes. It also allows 500 SELECTs in a UNION ALL.
       def max_parents(strategy = nil) = (500 if sqlite? && (@owner_columns.size > 1 || strategy == :union))

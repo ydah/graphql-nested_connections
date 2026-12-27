@@ -78,4 +78,19 @@ RSpec.describe GraphQL::NestedConnections::Query do
       end
     end
   end
+
+  it "reads the rows of the through table once for a page after a cursor on SQLite" do
+    skip "the other databases look them up child by child" unless Tag.connection.adapter_name == "SQLite"
+    schema = schema_with(:tags, Types::RecordConnection, order: { weight: :asc }, strategy: :union)
+    post = Post.create!(tags: Array.new(6) { |i| Tag.new(name: "t", weight: i / 3) })
+    page = "query($id: ID, $after: String) { posts(id: $id) { tags(first: 2, after: $after) { " \
+           "nodes { id } pageInfo { endCursor } } } }"
+    tags = lambda { |**variables|
+      schema.execute(page, variables: { id: post.id, **variables }).to_h.dig("data", "posts", 0, "tags")
+    }
+    first = tags.call
+    sql = capture_sql { expect(tags.call(after: first["pageInfo"]["endCursor"])["nodes"].size).to eq(2) }.last
+    plan = Tag.connection.select_all("EXPLAIN QUERY PLAN #{sql}").pluck("detail")
+    expect(plan.grep(/(SEARCH|SCAN) taggings/).size).to eq(1)
+  end
 end
