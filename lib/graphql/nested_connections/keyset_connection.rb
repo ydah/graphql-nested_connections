@@ -46,7 +46,7 @@ module GraphQL
 
         order = plan.backward? ? Query.reverse(table.order) : table.order
         ordered = items.reorder(*Query.order_nodes(table.klass.arel_table, order))
-        parts = Query.between_cursors(ordered, table, after, before, table.split_nulls?)
+        parts = Query.between_cursors(ordered, table, after, before, table.split?)
         parts = parts.reverse if plan.backward?
         parts.reduce([]) do |rows, part|
           missing = plan.size + 1 - rows.size

@@ -42,7 +42,7 @@
 - Selecting only `totalCount` no longer loads a page, and `totalCount` is not queried for parents whose children all fit on the page
 - Loaded children are linked to their parent record through the inverse association
 - The legacy runtime reads the arguments and the selection of a field once instead of once per parent
-- A page after or before a cursor starts reading at the cursor on PostgreSQL instead of filtering out every earlier row, also when many rows have the cursor's value in the first column of the order, or the order mixes directions
+- A page after or before a cursor starts reading at the cursor on PostgreSQL and SQLite instead of filtering out every earlier row, also when many rows have the cursor's value in the first column of the order, or the order mixes directions
 
 ### Fixed
 

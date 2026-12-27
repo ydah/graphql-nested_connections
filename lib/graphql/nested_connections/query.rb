@@ -12,14 +12,14 @@ module GraphQL
                 .then { |pairs| pairs.merge(pairs.invert) }.freeze
 
       def self.page(strategy, base, target, plan, after, before, keys, limit)
-        split = strategy != :window && target.split_nulls?
+        split = strategy != :window && target.split?
         parts = between_cursors(base, target, after, before, split)
         order = plan.backward? ? reverse(target.order) : target.order
         public_send(strategy, parts, target, order, limit, keys)
       end
 
       # The relations that together have the rows between the cursors, in the order of the pages. More than one only
-      # with split, for PostgreSQL.
+      # with split.
       def self.between_cursors(relation, target, after, before, split)
         parts = after ? beyond_cursor(relation, target, target.order, after.values, split) : [relation]
         return parts unless before
@@ -29,8 +29,8 @@ module GraphQL
       end
 
       # With split, relations that each read an index on the order from their first row on, the nearest to the cursor
-      # first. PostgreSQL would start the condition of #keyset at the first row that has the cursor's value in the first
-      # column, and at the first of all rows for "at least this value, or NULL".
+      # first. The condition of #keyset would start at the first row that has the cursor's value in the first column,
+      # and at the first of all rows for "at least this value, or NULL".
       def self.beyond_cursor(relation, target, order, values, split)
         return [relation.where(keyset(target, order, values))] unless split
 
@@ -48,9 +48,11 @@ module GraphQL
         [*parts, nulls].compact
       end
 
-      # (a, b) > (x, y), which PostgreSQL finds in an index, or nil when it does not say the same as the order.
+      # (a, b) > (x, y), which PostgreSQL finds in an index, or nil when it does not say the same as the order. SQLite
+      # finds only a in the index.
       def self.row_comparison(target, order, values)
-        return if order.one? || values.any?(&:nil?) || order.drop(1).any? { |column, _| target.nullable?(column) }
+        return if !target.postgresql? || order.one? || values.any?(&:nil?)
+        return if order.drop(1).any? { |column, _| target.nullable?(column) }
         return if order.map { |_, direction| descending?(direction) }.uniq.many?
 
         columns = order.map { |column, _| target.klass.arel_table[column] }
@@ -94,8 +96,7 @@ module GraphQL
         marks = target.key_marks
         owners = target.through? ? marks.zip(target.owner_aliases).map { |mark, name| mark.as(name) } : []
         page = limited(parts.map { |part| target.for_parent(part, marks) }, target, order, limit, owners)
-        page = target.sqlite? ? "SELECT * FROM (#{page})" : "(#{page})" # SQLite takes no parentheses around a SELECT
-        limited_pages("(#{per_parent(page, marks, target, keys)}) #{PAGE}", target, order)
+        limited_pages("(#{per_parent(term(page, target), marks, target, keys)}) #{PAGE}", target, order)
       end
 
       def self.limited(parts, target, order, limit, owners = [])
@@ -106,8 +107,12 @@ module GraphQL
         end
         return pages.first if pages.one?
 
-        limited_pages("((#{pages.join(") UNION ALL (")})) #{PAGE}", target, order).limit(limit).to_sql
+        pages = pages.map { |page| term(page, target) }
+        limited_pages("(#{pages.join(" UNION ALL ")}) #{PAGE}", target, order).limit(limit).to_sql
       end
+
+      # A SELECT with a LIMIT, to put in a UNION ALL. SQLite takes no parentheses around it.
+      def self.term(sql, target) = target.sqlite? ? "SELECT * FROM (#{sql})" : "(#{sql})"
 
       def self.limited_pages(from, target, order)
         pages(target, from).order(*order_nodes(derived(PAGE), order))

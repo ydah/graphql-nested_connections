@@ -55,7 +55,7 @@ module GraphQL
       # as a text on SQLite, where every number is less than a text.
       def float(value, type)
         return if value.nan? && type.type != :float
-        return value if adapter.match?(/postg/i)
+        return value if postgresql?
 
         Arel.sql(value.positive? ? "9e999" : "-9e999") if sqlite? && value.infinite?
       end
@@ -67,11 +67,13 @@ module GraphQL
       def nulls_last?(column, direction)
         return false if !nullable?(column) || direction.end_with?("nulls_first")
 
-        direction.end_with?("nulls_last") || (direction == :asc) == adapter.match?(/postg/i)
+        direction.end_with?("nulls_last") || (direction == :asc) == postgresql?
       end
 
-      # Not on MySQL, whose range scan takes "or NULL", and which sorts all NULLs of a parent in a query of their own.
-      def split_nulls? = adapter.match?(/postg/i)
+      # Whether to read the rows after a cursor in parts. Not on MySQL, whose range scan takes "or NULL", and which
+      # sorts all NULLs of a parent in a query of their own.
+      def split? = postgresql? || sqlite?
+      def postgresql? = adapter.match?(/postg/i)
 
       private
 

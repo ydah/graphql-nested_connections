@@ -52,21 +52,26 @@ RSpec.describe GraphQL::NestedConnections::Query do
   end
 
   it "does not read the rows before a cursor that have its value in the first column" do
-    skip "only PostgreSQL finds the cursor among them" unless STRATEGIES.include?(:lateral)
+    skip "MySQL reads the ranges of one condition" if ENV["DB"] == "mysql"
     Tag.connection.add_index(:tags, %i[weight id])
     Tag.connection.add_index(:tags, %i[weight id], order: { id: :desc }, name: "mixed")
-    Tag.insert_all(Array.new(2000) { { name: "t", weight: 1 } })
+    Tag.insert_all(Array.new(2000) { |i| { name: "t", weight: i % 4 } })
     Tag.connection.execute("ANALYZE tags")
     context = GraphQL::Query.new(schema_with, "{ __typename }").context
     %i[asc desc].each do |direction|
       order = Tag.order(weight: :asc, id: direction)
-      rows = order.offset(1500).first(4)
+      rows = order.offset(1700).first(4)
       connect = ->(**page) { GraphQL::NestedConnections::KeysetConnection.new(order, context: context, **page) }
       page = connect.call(first: 3, after: connect.call.cursor_for(rows.first))
-      sql = capture_sql { expect(page.nodes).to eq(rows.drop(1)) }.first
-      plan = Tag.connection.select_values("EXPLAIN (ANALYZE) #{sql.sub("$1", "4")}").join("\n")
-      expect(plan).to include("Index")
-      expect(plan.scan(/Rows Removed by Filter: (\d+)/).flatten.sum(&:to_i)).to be < 10
+      sql = capture_sql { expect(page.nodes).to eq(rows.drop(1)) }.first.sub(/\$1|\?/, "4")
+      if STRATEGIES.include?(:lateral)
+        plan = Tag.connection.select_values("EXPLAIN (ANALYZE) #{sql}").join("\n")
+        expect(plan).to include("Index")
+        expect(plan.scan(/Rows Removed by Filter: (\d+)/).flatten.sum(&:to_i)).to be < 50 # of other weights
+      else
+        plan = Tag.connection.select_all("EXPLAIN QUERY PLAN #{sql}").pluck("detail")
+        expect(plan).to contain_exactly(/\ASEARCH tags USING .*INDEX \w+ \(weight=\? AND id[<>]\?\)\z/)
+      end
     end
   end
 end
