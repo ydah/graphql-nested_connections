@@ -5,20 +5,19 @@ module GraphQL
     # The pages and counts of one field for a batch of parents. Both load once for the whole batch, when first asked
     # for, so what the query does not select costs nothing.
     class Batch
-      attr_reader :target
-
-      def initialize(config, target, plan, cursors, parents, context)
+      def initialize(config, scope, plan, cursors, parents)
         @config = config
-        @target = target
+        @scope = scope
+        @base = scope.relation
         @plan = plan
         @after, @before = cursors
         @parents = parents # { parent key => record }
-        @context = context
-        @base = base_relation
         @loaded = {}
         @errors = {}
         @locks = Hash.new { |locks, name| locks[name] = Mutex.new }
       end
+
+      def target = @scope.target
 
       def strategy = @config.strategy(target)
 
@@ -40,7 +39,7 @@ module GraphQL
       def counts
         once(:counts) do
           counts = @after || @before || !@loaded.key?(:rows) ? {} : complete_pages
-          counts = cached_counts.merge(counts) if @config.counter_cache? && !@narrowed
+          counts = cached_counts.merge(counts) if @config.counter_cache? && !@scope.narrowed
           uncounted = @parents.keys - counts.keys
           @count_query = uncounted.any?
           max = @config.max_count
@@ -140,38 +139,6 @@ module GraphQL
       def select_all(query, name)
         name = "#{target.klass.name} #{name}"
         target.klass.with_connection { |connection| connection.select_all(query, name) }
-      end
-
-      def base_relation
-        node_type = @config.node_type
-        children = target.relation
-        scoped = node_type.scope_items(@config.filter(children, @plan.filter, @context), @context)
-        unless scoped.is_a?(ActiveRecord::Relation)
-          raise ConfigurationError, "#{node_type.graphql_name}.scope_items must return an ActiveRecord::Relation"
-        end
-
-        @narrowed = !scoped.equal?(children)
-        if scoped.limit_value || scoped.offset_value
-          raise ConfigurationError, "#{@config.field.path}: a limit or offset would apply to all parents together"
-        end
-
-        normalize(scoped, target.klass)
-      end
-
-      # The page and count queries choose their own columns and order. DISTINCT, GROUP BY and eager loading do not
-      # survive an added column, so such a relation becomes a condition on the primary key.
-      def normalize(relation, klass)
-        plain = relation.unscope(:order, :select)
-        return plain unless relation.distinct_value || relation.group_values.any? || relation.eager_loading?
-
-        associations = relation.preload_values + relation.includes_values + relation.eager_load_values
-        if relation.eager_loading?
-          joined = relation.includes_values + relation.eager_load_values
-          plain = plain.unscope(:includes, :eager_load).left_outer_joins(*joined)
-        end
-        key = Array(klass.primary_key).map { |column| klass.arel_table[column] }
-        klass.unscoped.where(Arel::Nodes::Grouping.new(key).in(plain.select(*key).arel)).preload(associations)
-             .readonly(relation.readonly_value).strict_loading(relation.strict_loading_value)
       end
 
       def preload(records)

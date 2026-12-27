@@ -25,6 +25,7 @@ module GraphQL
     autoload :Planner, "graphql/nested_connections/planner"
     autoload :PreloadedConnection, "graphql/nested_connections/preloaded_connection"
     autoload :Query, "graphql/nested_connections/query"
+    autoload :Scope, "graphql/nested_connections/scope"
     autoload :Source, "graphql/nested_connections/source"
     autoload :Target, "graphql/nested_connections/target"
 

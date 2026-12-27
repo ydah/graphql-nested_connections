@@ -49,6 +49,39 @@ RSpec.describe "nested connections of several operations" do
         end
       end
 
+      it "loads together what filter: and scope_items make the same for several contexts" do
+        hide = ->(items, context) { context[:admin] ? items : items.where.not(body: Comment.minimum(:body)) }
+        scoped = connection { define_singleton_method(:scope_items) { |items, context| hide.call(items, context) } }
+        admins = [true, false, true, false, false]
+        [schema_with(:comments, connection, filter: hide), schema_with(:comments, scoped)].each do |schema|
+          alone = [true, false].to_h { |admin| [admin, schema.execute(query, context: { admin: admin }).to_h] }
+          results = nil
+          loads = []
+          count = ->(event) { loads << event.payload[:field] }
+          ActiveSupport::Notifications.subscribed(count, "load.graphql_nested_connections") do
+            results = multiplex(schema, runtime, *admins.map { |admin| [query, { admin: admin }] })
+          end
+          expect(alone[true]).not_to eq(alone[false])
+          expect(results).to eq(alone.values_at(*admins))
+          expect(loads.size).to eq(2)
+        end
+      end
+
+      it "loads apart what a filter: only preloads, or makes read-only, for one of the operations" do
+        loaded = connection do
+          field :changed, "Boolean", resolve_legacy_instance_method: true
+          define_method(:changed) { object.association(:notes).loaded? || object.readonly? }
+        end
+        text = "{ posts { comments { nodes { changed } } } }"
+        [->(items) { items.preload(:notes) }, ->(items) { items.includes(:notes) }, lambda(&:readonly)].each do |change|
+          filter = ->(items, context) { context[:change] ? change.call(items) : items }
+          results = multiplex(schema_with(:comments, loaded, filter: filter), runtime,
+                              *[true, false].map { |change| [text, { change: change }] })
+          expect(results.map { |result| result["data"]["posts"].flat_map { |post| post["comments"]["nodes"] }.uniq })
+            .to eq([[{ "changed" => true }], [{ "changed" => false }]])
+        end
+      end
+
       it "gives each operation a connection with its own context" do
         text = "{ posts { comments { viewer nodes { body } } } }"
         results = multiplex(schema_with(:comments, connection), runtime,

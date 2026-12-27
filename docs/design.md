@@ -120,6 +120,8 @@ flowchart LR
 | `CursorCodec` | カーソルの符号化と復号 |
 | `Source` | 従来の実行エンジン向けの `GraphQL::Dataloader::Source` |
 | `BatchSource` | Execution::Next 向けの `GraphQL::Dataloader::Source`。親の配列をキーにする |
+| `ScopedSource` | `filter:` か `scope_items` のあるフィールド向け。Dataloader を共有する操作のうち、絞り込んだ後の SQL が同じものをまとめて読む |
+| `Scope` | 1 つの操作が見てよい子の範囲。関連に `filter:` と `scope_items` をかけた結果 |
 
 ### 6.2 DSL
 

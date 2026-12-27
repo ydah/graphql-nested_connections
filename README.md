@@ -321,13 +321,15 @@ built, so it filters both the page and the count. It must return an `ActiveRecor
 ### Operations that share a dataloader
 
 The operations of a `multiplex` share a dataloader, and load the same field with the same arguments together: ten
-queries for the comments of a post each take one page query, not ten. A field with a `filter:`, or whose node type
-defines `scope_items`, loads apart for each operation, because these may depend on the viewer. So does a mutation, which
-has to see its own changes.
+queries for the comments of a post each take one page query, not ten. A `filter:` or `scope_items` runs for each
+operation with its own context, and only the operations for which it gives the same SQL load together. So two viewers
+never get each other's children, and fifty operations of one viewer, or of admins and others, take a query per kind and
+not fifty. A mutation loads apart, because it has to see its own changes.
 
 [graphql-transport](https://github.com/ydah/graphql-transport) shares one in a batch (`max_batch_size:`), and between
-the subscribers of an event with `shared_dataloader: true`. With the latter, the scope of the association and the
-model's `default_scope` must not depend on the viewer either, for example through `Current.user`.
+the subscribers of an event with `shared_dataloader: true`. With the latter, the scope of the association, of those that
+it or a `filter:` preloads, and the model's `default_scope` must not depend on the viewer, for example through
+`Current.user`.
 
 ### Checking the configuration
 

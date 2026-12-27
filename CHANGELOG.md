@@ -27,7 +27,7 @@
 - `verify!` finds a method that was left in the type and takes the place of the field's, such as `def latest_comments = object.comments.limit(3)` after `top_n :latest_comments`, which ran a query for every parent. It also suggests the name of a misspelled association or column
 - `verify!` finds a `nested_connection` with the type of a child in place of its connection type, and says what is wrong with a `top_one` that has a connection type
 - `top_n` reads no more than `limit:` rows per parent; it read one more to know whether there are others, which a list does not tell
-- The operations of a `multiplex` load a field together, unless it has a `filter:` or its node type defines `scope_items`. Five operations that select the comments and their `totalCount` run 2 queries for them instead of 10
+- The operations of a `multiplex` load a field together, also with a `filter:` or `scope_items` if these give the same SQL for them. Five operations that select the comments and their `totalCount` run 2 queries for them instead of 10. 50 operations for one post, half of them of an admin who sees more, take 18 ms instead of 30 on SQLite. A `filter:` costs a single operation 0.05 ms more
 - `verify!` finds a schema without `use GraphQL::Dataloader`, in which every query of these fields failed on the legacy runtime
 - Loading a page makes 20% fewer objects. 20 children for each of 100 parents, with `nodes { id body }`, take 27 ms instead of 32 ms on SQLite
 - `verify!` finds a `filter:` that does not take an argument of the field, or that requires one that a query may leave out. The latter failed only in the queries that left it out

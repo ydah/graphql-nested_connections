@@ -178,7 +178,8 @@ RSpec.describe "Aggregates over the items of a connection" do
   it "runs one query although several parents ask at the same time, as with AsyncDataloader" do
     config = Types::PostType.nested_connection_configs.fetch(:comments).fetch(nil)
     plan = GraphQL::NestedConnections::Planner::Plan.new(first: 1)
-    batch = GraphQL::NestedConnections::Batch.new(config, config.target(Post), plan, [], {}, {})
+    scope = GraphQL::NestedConnections::Scope.of(config, config.target(Post), plan, {})
+    batch = GraphQL::NestedConnections::Batch.new(config, scope, plan, [], {})
     allow(batch).to receive(:slices) { sleep(0.01) && [] }
     Array.new(3) { Thread.new { batch.aggregates(:sum, :post_id) } }.each(&:join)
     expect(batch).to have_received(:slices).once
