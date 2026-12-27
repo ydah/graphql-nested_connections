@@ -9,14 +9,20 @@ module GraphQL
     class KeysetConnection < GraphQL::Pagination::Connection
       TEXT = /\A\s*(?:["`]?(?<table>\w+)["`]?\.)?["`]?(?<column>\w+)["`]?
               (?:\s+(?<direction>asc|desc))?(?:\s+nulls\s+(?<nulls>first|last))?\s*\z/ix
-      private_constant :TEXT
+      # Types whose values are equal in Ruby when they are in the database, and whose keys Ruby sorts as it does.
+      # Collations make texts differ.
+      EXACT = %i[integer decimal boolean date datetime timestamptz uuid].freeze
+      private_constant :TEXT, :EXACT
 
       def nodes = page[0]
       def has_next_page = page[1]
       def has_previous_page = page[2]
       def cursor_for(item) = CursorCodec.encode(context, table, nil, item)
 
+      # A first page with all rows already tells their number.
       def total_count
+        return nodes.size if @page && !after && !before && !has_next_page && !has_previous_page
+
         count = items.size
         count.is_a?(Hash) ? count.size : count # of a relation with group
       end
@@ -36,6 +42,8 @@ module GraphQL
       def rows(plan, after, before)
         error!("cannot page a relation with a limit or offset") if items.limit_value || items.offset_value
 
+        return plan.backward? ? loaded_rows.reverse : loaded_rows if !after && !before && loaded?
+
         order = plan.backward? ? Query.reverse(table.order) : table.order
         ordered = items.reorder(*Query.order_nodes(table.klass.arel_table, order))
         parts = Query.between_cursors(ordered, table, after, before, table.split_nulls?)
@@ -45,6 +53,22 @@ module GraphQL
           missing = plan.size + 1 - rows.size
           missing.zero? ? rows : rows + part.limit(missing).to_a
         end
+      end
+
+      # The rows of a preloaded association, which are in the given order. Puts those that are equal in it in the order
+      # of the primary key, as the query for the next page does.
+      def loaded_rows
+        given, added = table.order.map(&:first).partition { |column| given_order.key?(column) }
+        ties = items.records.slice_when { |a, b| given.any? { |column| a[column] != b[column] } }
+        ties.flat_map do |rows|
+          sorted = rows.sort_by { |row| added.map { |column| row[column] } }
+          Query.descending?(table.order.last.last) ? sorted.reverse : sorted
+        end
+      end
+
+      def loaded?
+        items.loaded? && items.records.all?(&:persisted?) &&
+          table.order.all? { |column, _| EXACT.include?(items.klass.columns_hash[column].type) }
       end
 
       # The name keeps a cursor from being used in another order.

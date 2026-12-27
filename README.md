@@ -274,7 +274,12 @@ instead of 7.7 ms. The first page took the same time as before.
   `ConfigurationError`. The primary key is appended when missing. A relation without an order is paged by it.
 - A join that returns a row several times needs `distinct`, because a cursor names a row and not its copies.
 - A cursor from another order, or from before you added the line, is an `Invalid cursor`.
-- `totalCount` needs no method in the connection type. It runs a `COUNT`.
+- `totalCount` needs no method in the connection type. It runs a `COUNT`, unless the query selects it after the nodes and
+  the first page has all of them.
+- The first page of an association that is loaded already, for example with `includes`, comes from its rows without a
+  query. This does not work for an order with a text column or a text primary key, because the database may sort texts
+  differently than Ruby. Such an association, and any page after a cursor, takes a query for every parent. Use
+  `nested_connection` for it.
 
 To keep OFFSET for a field whose order this gem cannot page by, return
 `GraphQL::Pagination::ActiveRecordRelationConnection.new(relation)` from it.

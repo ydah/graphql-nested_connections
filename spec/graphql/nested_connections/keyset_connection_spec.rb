@@ -96,6 +96,43 @@ RSpec.describe GraphQL::NestedConnections::KeysetConnection do
       .to make_sql_queries(2) # one in each runtime
   end
 
+  it "does not count when the page has all rows" do
+    relation[:value] = Comment.where(body: %w[post-c0 post-c1])
+    expect { expect(execute("first: 3", "nodes { body } totalCount").dig("data", "items", "totalCount")).to eq(2) }
+      .to make_sql_queries(2) # one in each runtime
+    ["first: 1", "last: 1", "first: 2, last: 1"].each do |page|
+      expect(execute(page, "nodes { body } totalCount").dig("data", "items", "totalCount")).to eq(2)
+    end
+  end
+
+  it "takes the first page of a preloaded association from its rows" do
+    [3, nil, 3, 1, nil].each { |score| Note.create!(owner: Post.last, rank: 1, score: score) }
+    context = GraphQL::Query.new(schema, "{ __typename }").context
+    orders = [{ score: :asc }, { score: :desc }, { rank: :asc, id: :desc }, { score: :desc, id: :asc }, nil]
+    orders.product([{ first: 2 }, { last: 2 }, { first: 9 }, { first: 4, last: 2 }]) do |order, page|
+      notes = Post.last.notes.order(order)
+      loaded, queried = [notes.load, notes.spawn.reset].map do |rows|
+        described_class.new(rows, context: context, max_page_size: 50, **page)
+      end
+      rows = nil
+      expect { rows = [loaded.nodes, loaded.has_next_page, loaded.has_previous_page, loaded.total_count] }
+        .to make_sql_queries(0)
+      expect(rows).to eq([queried.nodes, queried.has_next_page, queried.has_previous_page, queried.total_count])
+    end
+  end
+
+  it "queries a loaded association whose order Ruby may not know, or that has an unsaved record" do
+    texts = Comment.order(:body).load
+    unsaved = Post.last.notes.load
+    unsaved.build(rank: 1)
+    context = GraphQL::Query.new(schema, "{ __typename }").context
+    [texts, unsaved].each do |rows|
+      connection = described_class.new(rows, context: context, max_page_size: 50)
+      expect { connection.nodes }.to make_sql_queries(1)
+      expect(connection.nodes).to all(be_persisted)
+    end
+  end
+
   it "counts the groups of a grouped relation" do
     create_post(1)
     relation[:value] = Post.joins(:comments).group(:id)
