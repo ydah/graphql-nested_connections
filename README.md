@@ -331,6 +331,10 @@ the subscribers of an event with `shared_dataloader: true`. With the latter, the
 it or a `filter:` preloads, and the model's `default_scope` must not depend on the viewer, for example through
 `Current.user`.
 
+With `broadcast: true`, graphql-ruby sends one result to all subscribers with the same query. A field with a `filter:` or
+`scope_items` is not `broadcastable` unless you say so, also with `default_broadcastable: true`, so that each subscriber
+gets the children that it may see. If yours do not depend on the viewer, pass `broadcastable: true` to the field.
+
 ### Checking the configuration
 
 Associations are reflected on first use, since Zeitwerk may load types before models. To catch mistakes at boot or

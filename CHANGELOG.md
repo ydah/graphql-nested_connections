@@ -46,6 +46,7 @@
 
 ### Fixed
 
+- With `broadcast: true, default_broadcastable: true`, a subscription that selects a field with a `filter:` or `scope_items` sent the children of one viewer to all subscribers. Such a field is now `broadcastable` only if it says so
 - Every field raised a `NoMethodError` with the development version of Rails 8.2, which no longer has two methods of Active Record that the gem used, and one that it uses gave a deprecation warning
 - `object.items.count { ... }` in a connection type raises an `ArgumentError`. It ignored the block and returned the number of all children
 - `object.items.count(:rating)` in a connection type counted the children without a rating too

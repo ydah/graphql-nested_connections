@@ -26,6 +26,7 @@ module GraphQL
                                   counter_cache: counter_cache, max_count: max_count)]
         end
         nested_connection_configs[field.original_name] = configs
+        keep_from_broadcasts(field, configs.each_value.first)
         add_order_argument(field, orders.keys) if orders
 
         choose = lambda do |lookahead, context, page_arguments:, **arguments|
@@ -66,6 +67,7 @@ module GraphQL
                             max_parents_per_query: max_parents_per_query, strategy: strategy, limit: limit,
                             filter: filter, single: result == :first_node)
         nested_connection_configs[field.original_name] = { nil => config }
+        keep_from_broadcasts(field, config)
 
         define_batch_method(batch_method) do |objects, context, **arguments|
           plan = Planner::Plan.new(first: limit, filter: config.filter_arguments(arguments))
@@ -76,6 +78,15 @@ module GraphQL
           Source.load_later(config, object, context, plan, &result)
         end
         field
+      end
+
+      # With default_broadcastable: true, graphql-ruby would send one viewer's children to every subscriber. Asks late,
+      # because the node type may not be loaded yet.
+      def keep_from_broadcasts(field, config)
+        field.define_singleton_method(:broadcastable?) do
+          given = super()
+          given.nil? && !config.context_free? ? false : given
+        end
       end
 
       def add_order_argument(field, names)
