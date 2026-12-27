@@ -17,3 +17,11 @@ def capture_sql(&)
   ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &)
   sqls
 end
+
+# The rows after a cursor are read in one query or in parts, by whether an index has the order. Both have to give the
+# same rows, so this takes either at random, whatever indexes there are.
+def split_at_random(seed)
+  random = Random.new(seed)
+  allow_any_instance_of(GraphQL::NestedConnections::OrderedTable)
+    .to receive(:ordered_index?) { random.rand < 0.5 }
+end

@@ -39,6 +39,7 @@ RSpec.describe "composite keys" do
 
   STRATEGIES.each do |strategy|
     it "pages by a composite foreign and primary key with #{strategy} (seed #{seed})" do
+      split_at_random(seed)
       order = { amount: :desc, region: :asc, number: :asc }
       schema = schema_with(:comments, Types::RecordConnection, association: :sales, max_page_size: 50, order: order,
                                                                parent: Shop, strategy: strategy, cursor_scope: :global)

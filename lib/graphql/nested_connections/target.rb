@@ -166,16 +166,11 @@ module GraphQL
       # Half of that leaves room for scopes. It also allows 500 SELECTs in a UNION ALL.
       def max_parents(strategy = nil) = (500 if sqlite? && (@owner_columns.size > 1 || strategy == :union))
 
-      # [[column, direction], ...] of every index that the queries can use.
+      # Those that the queries can use to find the children of a parent.
       def indexes
         model = @holder.klass
         indexes = model.with_connection { |connection| connection.indexes(model.table_name) }
-        indexes.select { |index| index.where.nil? || condition_met?(index.where) }.map do |index|
-          Array(index.columns).map do |column|
-            direction = (index.orders.is_a?(Hash) ? index.orders[column] : index.orders).to_s.downcase.tr(" ", "_")
-            [column, (direction.match?(/\A(asc|desc)/) ? direction : "asc_#{direction}".chomp("_")).to_sym]
-          end
-        end
+        index_columns(indexes.select { |index| index.where.nil? || condition_met?(index.where) })
       end
 
       # [model, columns that hold the key, rest of the order] of the index the queries want.
@@ -189,6 +184,8 @@ module GraphQL
       end
 
       private
+
+      def child_indexes = through? ? super : indexes
 
       # The name of the children's association that leads back to the parent, or nil.
       def inverse

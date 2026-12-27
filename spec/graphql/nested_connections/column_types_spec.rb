@@ -103,6 +103,7 @@ RSpec.describe "Column types of the order" do
 
   types.each do |type, literals|
     it "pages by #{type}" do
+      split_at_random(1)
       name = names.fetch(type)
       insert(post = create_post(0), name, literals)
       STRATEGIES.product(%i[asc desc]) do |strategy, direction|

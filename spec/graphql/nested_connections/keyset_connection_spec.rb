@@ -60,6 +60,7 @@ RSpec.describe GraphQL::NestedConnections::KeysetConnection do
   end
 
   it "pages like the whole list, with ties and NULLs at either end" do
+    split_at_random(1)
     [2, nil, 1, 2, nil, 1].each { |weight| Tag.create!(name: "t", weight: weight) }
     expect_pages_of(Tag.order(:name, :id))
     expect_pages_of(Post.last.comments.order(:created_at))

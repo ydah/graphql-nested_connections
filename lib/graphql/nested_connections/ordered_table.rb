@@ -71,11 +71,39 @@ module GraphQL
       end
 
       # Whether to read the rows after a cursor in parts. Not on MySQL, whose range scan takes "or NULL", and which
-      # sorts all NULLs of a parent in a query of their own.
-      def split? = postgresql? || sqlite?
+      # sorts all NULLs of a parent in a query of their own. Not without an index either, since the database would then
+      # read and sort all rows for every part.
+      def split? = (postgresql? || sqlite?) && ordered_index?
       def postgresql? = adapter.match?(/postg/i)
 
       private
+
+      # Whether an index has the order. It may have other columns before, for the conditions of the query. The primary
+      # key only orders rows that are equal in the rest.
+      def ordered_index?
+        return @ordered_index if defined?(@ordered_index)
+
+        key = Array(klass.primary_key).to_h { |column| [column, :asc] }
+        wanted = order.reject { |column, _| key.key?(column) }.presence || order
+        @ordered_index = [key.to_a, *child_indexes].any? do |columns|
+          columns.each_cons(wanted.size).to_a.intersect?([wanted, Query.reverse(wanted)])
+        end
+      end
+
+      # From the schema cache, because a KeysetConnection asks in every request. Partial ones may fit its conditions.
+      def child_indexes
+        index_columns(klass.with_connection { |connection| connection.schema_cache.indexes(klass.table_name) })
+      end
+
+      # [[column, direction], ...] of each index.
+      def index_columns(indexes)
+        indexes.map do |index|
+          Array(index.columns).map do |column|
+            direction = (index.orders.is_a?(Hash) ? index.orders[column] : index.orders).to_s.downcase.tr(" ", "_")
+            [column, (direction.match?(/\A(asc|desc)/) ? direction : "asc_#{direction}".chomp("_")).to_sym]
+          end
+        end
+      end
 
       # Without the place of NULL where that is the database's own, or the column has none.
       def simplify(column, direction)

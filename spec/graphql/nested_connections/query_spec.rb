@@ -55,6 +55,7 @@ RSpec.describe GraphQL::NestedConnections::Query do
     mysql = ENV["DB"] == "mysql"
     Tag.connection.add_index(:tags, %i[weight id])
     Tag.connection.add_index(:tags, %i[weight id], order: { id: :desc }, name: "mixed")
+    Tag.connection.schema_cache.clear_data_source_cache!("tags")
     Tag.insert_all(Array.new(2000) { |i| { name: "t", weight: i % 4 } })
     Tag.connection.execute("ANALYZE #{"TABLE " if mysql}tags")
     reads = -> { Tag.connection.select_rows("SHOW SESSION STATUS LIKE 'Handler_read%'").sum { |row| row.last.to_i } }
@@ -76,6 +77,23 @@ RSpec.describe GraphQL::NestedConnections::Query do
         plan = Tag.connection.select_all("EXPLAIN QUERY PLAN #{sql}").pluck("detail")
         expect(plan).to contain_exactly(/\ASEARCH tags USING .*INDEX \w+ \(weight=\? AND id[<>]\?\)\z/)
       end
+    end
+  end
+
+  it "sorts the children once for a page after a cursor when no index has the order" do
+    order = { rank: :asc, score: :desc }
+    post = Post.create!
+    Note.insert_all(Array.new(6) { |i| { owner_type: "Post", owner_id: post.id, rank: i / 4, score: i % 2 } })
+    page = "query($id: ID, $after: String) { posts(id: $id) { notes(first: 2, after: $after) { " \
+           "nodes { id } pageInfo { endCursor } } } }"
+    STRATEGIES.each do |strategy|
+      schema = schema_with(:notes, Types::RecordConnection, order: order, strategy: strategy)
+      notes = lambda do |after = nil|
+        schema.execute(page, variables: { id: post.id, after: after }).to_h.dig("data", "posts", 0, "notes")
+      end
+      cursor = notes.call["pageInfo"]["endCursor"]
+      sql = capture_sql { expect(notes.call(cursor)["nodes"].size).to eq(2) }.last
+      expect(sql.scan(/FROM .notes./).size).to eq(1)
     end
   end
 
