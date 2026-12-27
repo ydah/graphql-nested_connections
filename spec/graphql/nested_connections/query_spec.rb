@@ -52,19 +52,23 @@ RSpec.describe GraphQL::NestedConnections::Query do
   end
 
   it "does not read the rows before a cursor that have its value in the first column" do
-    skip "MySQL reads the ranges of one condition" if ENV["DB"] == "mysql"
+    mysql = ENV["DB"] == "mysql"
     Tag.connection.add_index(:tags, %i[weight id])
     Tag.connection.add_index(:tags, %i[weight id], order: { id: :desc }, name: "mixed")
     Tag.insert_all(Array.new(2000) { |i| { name: "t", weight: i % 4 } })
-    Tag.connection.execute("ANALYZE tags")
+    Tag.connection.execute("ANALYZE #{"TABLE " if mysql}tags")
+    reads = -> { Tag.connection.select_rows("SHOW SESSION STATUS LIKE 'Handler_read%'").sum { |row| row.last.to_i } }
     context = GraphQL::Query.new(schema_with, "{ __typename }").context
     %i[asc desc].each do |direction|
       order = Tag.order(weight: :asc, id: direction)
       rows = order.offset(1700).first(4)
       connect = ->(**page) { GraphQL::NestedConnections::KeysetConnection.new(order, context: context, **page) }
       page = connect.call(first: 3, after: connect.call.cursor_for(rows.first))
+      before = reads.call if mysql
       sql = capture_sql { expect(page.nodes).to eq(rows.drop(1)) }.first.sub(/\$1|\?/, "4")
-      if STRATEGIES.include?(:lateral)
+      if mysql
+        expect(reads.call - before).to be < 50
+      elsif STRATEGIES.include?(:lateral)
         plan = Tag.connection.select_values("EXPLAIN (ANALYZE) #{sql}").join("\n")
         expect(plan).to include("Index")
         expect(plan.scan(/Rows Removed by Filter: (\d+)/).flatten.sum(&:to_i)).to be < 50 # of other weights
