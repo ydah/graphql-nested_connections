@@ -50,4 +50,23 @@ RSpec.describe GraphQL::NestedConnections::Query do
     expect(page["data"]["posts"].last["comments"]["nodes"].map { |node| node["body"] }).to eq(%w[1498 1499 1500])
     expect(plan.scan(/Rows Removed by Filter: (\d+)/).flatten.sum(&:to_i)).to be < 10
   end
+
+  it "does not read the rows before a cursor that have its value in the first column" do
+    skip "only PostgreSQL finds the cursor among them" unless STRATEGIES.include?(:lateral)
+    Tag.connection.add_index(:tags, %i[weight id])
+    Tag.connection.add_index(:tags, %i[weight id], order: { id: :desc }, name: "mixed")
+    Tag.insert_all(Array.new(2000) { { name: "t", weight: 1 } })
+    Tag.connection.execute("ANALYZE tags")
+    context = GraphQL::Query.new(schema_with, "{ __typename }").context
+    %i[asc desc].each do |direction|
+      order = Tag.order(weight: :asc, id: direction)
+      rows = order.offset(1500).first(4)
+      connect = ->(**page) { GraphQL::NestedConnections::KeysetConnection.new(order, context: context, **page) }
+      page = connect.call(first: 3, after: connect.call.cursor_for(rows.first))
+      sql = capture_sql { expect(page.nodes).to eq(rows.drop(1)) }.first
+      plan = Tag.connection.select_values("EXPLAIN (ANALYZE) #{sql.sub("$1", "4")}").join("\n")
+      expect(plan).to include("Index")
+      expect(plan.scan(/Rows Removed by Filter: (\d+)/).flatten.sum(&:to_i)).to be < 10
+    end
+  end
 end

@@ -47,8 +47,7 @@ module GraphQL
         order = plan.backward? ? Query.reverse(table.order) : table.order
         ordered = items.reorder(*Query.order_nodes(table.klass.arel_table, order))
         parts = Query.between_cursors(ordered, table, after, before, table.split_nulls?)
-        # Those of a cursor before NULLs are in the order that has NULLs last.
-        parts = parts.reverse if plan.backward? == table.nulls_last?(*table.order.first)
+        parts = parts.reverse if plan.backward?
         parts.reduce([]) do |rows, part|
           missing = plan.size + 1 - rows.size
           missing.zero? ? rows : rows + part.limit(missing).to_a

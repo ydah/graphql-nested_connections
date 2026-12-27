@@ -18,24 +18,50 @@ module GraphQL
         public_send(strategy, parts, target, order, limit, keys)
       end
 
+      # The relations that together have the rows between the cursors, in the order of the pages. More than one only
+      # with split, for PostgreSQL.
       def self.between_cursors(relation, target, after, before, split)
-        [[after, target.order], [before, reverse(target.order)]].reduce([relation]) do |parts, (cursor, order)|
-          next parts unless cursor
+        parts = after ? beyond_cursor(relation, target, target.order, after.values, split) : [relation]
+        return parts unless before
 
-          parts.flat_map { |part| beyond_cursor(part, target, order, cursor.values, split) }
-        end
+        order = reverse(target.order)
+        parts.flat_map { |part| beyond_cursor(part, target, order, before.values, split).reverse }
       end
 
-      # The relations that together have the rows after the cursor. Two when NULLs follow the values and split is true:
-      # PostgreSQL has no index condition for "at least this value, or NULL", and would read all rows before the cursor.
+      # With split, relations that each read an index on the order from their first row on, the nearest to the cursor
+      # first. PostgreSQL would start the condition of #keyset at the first row that has the cursor's value in the first
+      # column, and at the first of all rows for "at least this value, or NULL".
       def self.beyond_cursor(relation, target, order, values, split)
-        rows = relation.where(keyset(target, order, values))
-        column, direction = order.first
-        return [rows] if !split || values.first.nil? || !target.nulls_last?(column, direction)
+        return [relation.where(keyset(target, order, values))] unless split
 
+        (column, direction), *others = order
         attribute = target.klass.arel_table[column]
-        bound = descending?(direction) ? attribute.lteq(values.first) : attribute.gteq(values.first)
-        [rows.where(bound), relation.where(attribute.eq(nil))]
+        nulls_last = target.nulls_last?(column, direction)
+        nulls = relation.where(attribute.eq(nil)) if nulls_last && !values.first.nil?
+        if (rows = row_comparison(target, order, values))
+          return [relation.where(rows), nulls].compact
+        end
+
+        ties = relation.where(attribute.eq(values.first))
+        parts = others.any? ? beyond_cursor(ties, target, others, values.drop(1), split) : []
+        parts << relation.where(beyond_value(attribute, direction, values.first)) unless nulls_last && values.first.nil?
+        [*parts, nulls].compact
+      end
+
+      # (a, b) > (x, y), which PostgreSQL finds in an index, or nil when it does not say the same as the order.
+      def self.row_comparison(target, order, values)
+        return if order.one? || values.any?(&:nil?) || order.drop(1).any? { |column, _| target.nullable?(column) }
+        return if order.map { |_, direction| descending?(direction) }.uniq.many?
+
+        columns = order.map { |column, _| target.klass.arel_table[column] }
+        values = columns.zip(values).map { |column, value| column.eq(value).right }
+        beyond_value(Arel::Nodes::Grouping.new(columns), order.first.last, Arel::Nodes::Grouping.new(values))
+      end
+
+      def self.beyond_value(attribute, direction, value)
+        return attribute.not_eq(nil) if value.nil?
+
+        descending?(direction) ? attribute.lt(value) : attribute.gt(value)
       end
 
       # The rows of a query that the FROM clause calls by this name. Rails 8.2 deprecates Arel::Table.new(name).
