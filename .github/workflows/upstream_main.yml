@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["4.0"]
+        ruby: ["4.1"]
         db: [sqlite3, postgresql, mysql]
     services:
       postgres:

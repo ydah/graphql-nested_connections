@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ["3.3", "3.4", "4.0"]
+        ruby: ["3.3", "3.4", "4.0", "4.1"]
         activerecord: ["7.2", "8.0", "8.1"]
         db: [sqlite3, postgresql, mysql]
     services:
