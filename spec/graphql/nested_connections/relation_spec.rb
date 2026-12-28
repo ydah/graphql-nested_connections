@@ -93,6 +93,52 @@ RSpec.describe "relations with their own clauses" do
     expect(connections.flat_map(&:nodes)).to all(satisfy { |comment| comment.association(:post).loaded? })
   end
 
+  it "preloads what a relation has that becomes a condition on the primary key" do
+    Note.create!(owner: Comment.find_by!(body: "a-c2"), rank: 1)
+    [->(comments, _) { comments.distinct.preload(:notes) }, ->(comments, _) { comments.distinct.includes(:notes) },
+     ->(comments, _) { comments.eager_load(:notes) }].each do |filter|
+      config = schema_with(filter: filter).query.fields["posts"].type.unwrap.nested_connection_configs[:comments][nil]
+      plan = GraphQL::NestedConnections::Planner::Plan.new(first: 2)
+      context = GraphQL::Query.new(AppSchema, "{ __typename }").context
+      nodes = GraphQL::NestedConnections::Loader.call(config, [Post.first], context, plan).first.nodes
+      expect(nodes.map { |comment| comment.association(:notes).loaded? }).to eq([true, true])
+      expect(nodes.map { |comment| comment.notes.size }).to eq([1, 0])
+    end
+  end
+
+  # Every association reaches its children in a different way.
+  it "finds the children of every association that Active Record finds, with the scopes on the way" do
+    a, b = Post.order(:id).to_a
+    tags = %w[x c a].map { |name| Tag.create!(name: name) }
+    [[a, tags[0], false], [a, tags[1], true], [a, tags[2], false], [a, tags[2], false], [b, tags[1], false]]
+      .each { |post, tag, hidden| Tagging.create!(post: post, tag: tag, hidden: hidden) }
+    a.labels = tags.first(2)
+    a.comments.order(:id).first.update!(spam: true)
+    [a, b, *tags, *Comment.all].each { |owner| [2, 5].each { |rank| Note.create!(owner: owner, rank: rank) } }
+    [Post, Tag].each { |model| Link.create!(post: a, subject_type: model.name, subject_id: b.id) }
+    Link.create!(post: b, subject_type: "Tag", subject_id: a.id)
+    %i[notes tags visible_a_tags labels comment_notes top_comment_notes linked_posts linking_posts tag_notes
+       low_tag_notes tag_posts tag_comments label_notes].product(STRATEGIES - %i[lateral]).each do |name, strategy|
+      schema = schema_with(:children, Types::RecordConnection, association: name, order: { id: :asc },
+                                                               strategy: strategy)
+      result = schema.execute("{ posts { children { totalCount nodes { id } } } }").to_h["data"]["posts"]
+      expected = [a, b].map { |post| post.public_send(name).reorder(nil).distinct.ids.sort }
+      expect(result.map { |post| post["children"]["nodes"].map { |node| node["id"].to_i } })
+        .to eq(expected.map { |ids| ids.first(10) }), "#{name} with #{strategy}"
+      expect(result.map { |post| post["children"]["totalCount"] }).to eq(expected.map(&:size))
+    end
+  end
+
+  it "does not join what the scope of a through association includes" do
+    Post.has_many :noted_tags, -> { includes(:notes).where(taggings: { hidden: false }) }, through: :taggings,
+                                                                                           source: :tag
+    Post.first.tags << Tag.create!(name: "a")
+    schema = schema_with(:tags, Types::RecordConnection, association: :noted_tags, order: { id: :asc })
+    sql = capture_sql { schema.execute("{ posts { tags { nodes { id } } } }") }
+    expect(sql.grep(/FROM .notes./).size).to eq(1)
+    expect(sql.grep(/JOIN .notes./)).to be_empty
+  end
+
   %i[limited_comments offset_comments].each do |association|
     it "rejects #{association}, whose limit or offset would span all parents" do
       schema = schema_with(association: association)
