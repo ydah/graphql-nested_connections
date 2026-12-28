@@ -20,11 +20,34 @@ RSpec.describe GraphQL::NestedConnections::Config do
     expect { verify(association: :pinned_comment) }.to raise_error(error, /must be has_many, got has_one/)
   end
 
-  it "rejects having in the scope of an association that goes through several" do
+  it "rejects having in a scope of an association that goes through several" do
     Post.has_many :shared_notes, -> { group(:id).having("COUNT(*) > 1") }, through: :tags, source: :notes
-    schema = schema_with(:notes, Types::RecordConnection, association: :shared_notes, order: { rank: :asc })
+    Tag.has_many :several_notes, -> { group(:id).having("COUNT(*) > 1") }, as: :owner, class_name: "Note"
+    Post.has_many :tags_with_several_notes, through: :tags, source: :several_notes
     Post.create!(title: "post")
-    expect { schema.execute_next("{ posts { notes { nodes { id } } } }") }.to raise_error(error, /scope with having/)
+    %i[shared_notes tags_with_several_notes].each do |association|
+      schema = schema_with(:notes, Types::RecordConnection, association: association, order: { rank: :asc })
+      expect { schema.execute_next("{ posts { notes { nodes { id } } } }") }.to raise_error(error, /scope with having/)
+    end
+  end
+
+  it "rejects a model whose rows no cursor can tell apart" do
+    Post.has_many :labelings
+    expect { verify(association: :labelings, order: { tag_id: :asc }) }.to raise_error(error, /has no primary key/)
+    stub_const("Reviewed", Class.new(ActiveRecord::Base) do
+      self.table_name = "comments"
+      self.primary_key = "reviewed_post_id"
+    end)
+    Post.has_many :reviewed, class_name: "Reviewed"
+    expect { verify(association: :reviewed, order: {}) }
+      .to raise_error(error, /primary key column comments.reviewed_post_id must be NOT NULL/)
+  end
+
+  it "rejects counter_cache: for a counter cache that is not active yet" do
+    Post.has_many :starting_comments, class_name: "Comment",
+                                      counter_cache: { active: false, column: :counted_comments_count }
+    expect { verify(association: :starting_comments, counter_cache: true) }
+      .to raise_error(error, /starting_comments has no active counter cache in Post/)
   end
 
   it "rejects disable_joins on the way" do
@@ -168,6 +191,8 @@ RSpec.describe GraphQL::NestedConnections::Config do
 
   it "rejects the name of a model" do
     expect { verify(model: "Post") }.to raise_error(error, /model must be an ActiveRecord class, got "Post"/)
+    expect { verify(model: ActiveRecord::Base) }
+      .to raise_error(error, /model must be an ActiveRecord class, got ActiveRecord::Base/)
   end
 
   it "rejects the type of a child for nested_connection" do
@@ -180,7 +205,13 @@ RSpec.describe GraphQL::NestedConnections::Config do
       graphql_name "CommentPage"
       field :nodes, [Types::CommentType], null: false
     end
-    expect { verify_type(:nested_connection, page, max_page_size: 5) }.not_to raise_error
+    count = Class.new(Types::BaseObject) do
+      graphql_name "CommentCountConnection"
+      field :total_count, Integer, null: false
+    end
+    [page, count].each do |type|
+      expect { verify_type(:nested_connection, type, max_page_size: 5) }.not_to raise_error
+    end
   end
 
   it "rejects a type whose model it cannot find" do
@@ -201,7 +232,9 @@ RSpec.describe GraphQL::NestedConnections::Config do
   end
 
   it "warns when the child table has no index for the order" do
-    expect { verify(order: { spam: :asc }) }.to output(/index on comments \(post_id, spam, id\)/).to_stderr
+    %i[asc desc].each do |direction|
+      expect { verify(order: { spam: direction }) }.to output(/index on comments \(post_id, spam, id\)/).to_stderr
+    end
   end
 
   it "asks for an index on the through table's key and on a polymorphic key" do
@@ -209,6 +242,9 @@ RSpec.describe GraphQL::NestedConnections::Config do
     expect { verify(association: :notes, order: { rank: :asc }) }
       .to output(/index on notes \(owner_type, owner_id, rank, id\)/).to_stderr
     expect { verify(association: :tags, order: { name: :asc }) }.not_to output.to_stderr
+    expect do
+      verify(:comments, Types::RecordConnection, association: :siblings, parent: Comment)
+    end.not_to output.to_stderr
   end
 
   it "does not warn when the index matches" do
@@ -229,6 +265,10 @@ RSpec.describe GraphQL::NestedConnections::Config do
       plan = GraphQL::NestedConnections::Planner::Plan.new(first: 1)
       expect { GraphQL::NestedConnections::Loader.call(config, [Struct.new(:id).new(1)], nil, plan) }
         .to raise_error(error, /parents must be ActiveRecord records/)
+      schema = schema_with
+      schema.query.define_singleton_method(:posts) { |_context| [Post.all.to_a] }
+      expect { schema.execute_next("{ posts { comments { totalCount } } }") }
+        .to raise_error(error, /parents must be ActiveRecord records/)
     end
 
     it "rejects scope_items that does not return a relation" do
@@ -244,6 +284,14 @@ RSpec.describe GraphQL::NestedConnections::Config do
       expect { schema.execute_next("{ posts { comments { edges { cursor } } } }") }
         .to raise_error(error, /ArrayComment.scope_items must return an ActiveRecord::Relation/)
     end
+  end
+
+  it "gives the field to the caller, as graphql-ruby's field does" do
+    type = Class.new(Types::BaseObject) { graphql_name "Post" }
+    fields = [type.nested_connection(:comments, Types::CommentConnection),
+              type.top_n(:latest, [Types::CommentType], association: :comments, limit: 2),
+              type.top_one(:last, Types::CommentType, association: :comments)]
+    expect(fields).to eq(type.own_fields.values)
   end
 
   it "finds a schema that cannot batch in the legacy runtime" do

@@ -103,10 +103,12 @@ RSpec.describe "filter: of a nested connection" do
     one = Class.new { def call(comments, spam: nil) = comments.where(spam: spam) }.new
     [->(comments) { comments }, ->(comments, spam: nil) { comments.where(spam: spam) }, -> {}, one,
      ->(comments, _context, _hash, _other) { comments }, one.method(:call),
-     ->(comments, _context, _hash, spam: nil) { comments.where(spam: spam) }].each do |filter|
+     ->(comments, _context, _hash, spam: nil) { comments.where(spam: spam) },
+     ->(comments = nil) { comments }].each do |filter|
       expect { schema_with(filter: filter) }.to raise_error(error, /filter must take the children and the context/)
     end
-    [proc { |comments| comments }, ->(*all) { all.first }, ->(comments, _context, _hash) { comments }].each do |filter|
+    [proc { |comments| comments }, ->(*all) { all.first }, ->(comments, _context, _hash) { comments },
+     ->(comments = nil, _context = nil) { comments }].each do |filter|
       expect { schema_with(filter: filter) }.not_to raise_error
     end
   end
