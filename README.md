@@ -387,7 +387,7 @@ loads them. Classes of graphql-ruby are untyped in them.
 |---|---|
 | Ruby | 3.3, 3.4, 4.0, 4.1 |
 | graphql | >= 2.6.2, < 3 |
-| activerecord | 7.2, 8.0, 8.1 |
+| activerecord | 7.2.2 or later, 8.0, 8.1 |
 | PostgreSQL | versions in upstream support |
 | MySQL | 8.0 and later (CI runs 8.4) |
 | SQLite | 3.25 and later |

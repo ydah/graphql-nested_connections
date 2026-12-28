@@ -24,6 +24,7 @@
 
 ### Changed
 
+- Needs Active Record 7.2.2. With 7.2.0 and 7.2.1, some hundred parents with composite keys raised `SystemStackError`
 - `verify!` finds a method that was left in the type and takes the place of the field's, such as `def latest_comments = object.comments.limit(3)` after `top_n :latest_comments`, which ran a query for every parent. It also suggests the name of a misspelled association or column
 - `verify!` finds a `nested_connection` with the type of a child in place of its connection type, and says what is wrong with a `top_one` that has a connection type
 - `top_n` reads no more than `limit:` rows per parent; it read one more to know whether there are others, which a list does not tell
