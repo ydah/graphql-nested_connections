@@ -90,18 +90,20 @@ RSpec.describe "nested connections of several operations" do
           .to eq([["ann"], ["bob"]])
       end
 
-      it "shows a mutation what it changed" do
-        schema = schema_with(:comments, connection)
-        post_type = schema.query.fields["posts"].type.unwrap
-        schema.mutation(Class.new(GraphQL::Schema::Object) do
-          graphql_name "Mutation"
-          field :add, post_type, resolve_static: true
-          define_singleton_method(:add) { |_context| Post.first.tap { |post| post.comments.create!(body: "new") } }
-          define_method(:add) { self.class.add(context) }
-        end)
-        text = "mutation { add { comments { totalCount } } }"
-        expect(multiplex(schema, runtime, text, text).map { |result| result.dig("data", "add", "comments") })
-          .to eq([{ "totalCount" => 4 }, { "totalCount" => 5 }])
+      [{}, { filter: ->(comments, _context) { comments } }].each_with_index do |options, i|
+        it "shows a mutation what it changed#{", also with a filter" if i == 1}" do
+          schema = schema_with(:comments, connection, **options)
+          post_type = schema.query.fields["posts"].type.unwrap
+          schema.mutation(Class.new(GraphQL::Schema::Object) do
+            graphql_name "Mutation"
+            field :add, post_type, resolve_static: true
+            define_singleton_method(:add) { |_context| Post.first.tap { |post| post.comments.create!(body: "new") } }
+            define_method(:add) { self.class.add(context) }
+          end)
+          text = "mutation { add { comments { totalCount } } }"
+          expect(multiplex(schema, runtime, text, text).map { |result| result.dig("data", "add", "comments") })
+            .to eq([{ "totalCount" => 4 }, { "totalCount" => 5 }])
+        end
       end
 
       it "reports an error at each place it happens" do
