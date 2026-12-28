@@ -105,7 +105,7 @@ RSpec.describe "differential test against graphql-ruby's own connection, one que
   cases = orders.keys.product(%i[window union])
   cases += %i[comments clean_comments notes].product(%i[lateral]) if STRATEGIES.include?(:lateral)
 
-  cases.each do |association, strategy|
+  cases.each_slice(PARTS).filter_map { |slice| slice[PART - 1] }.each do |association, strategy|
     it "matches for #{association} with #{strategy} in 200 random cases (seed #{seed})" do
       split_at_random(seed)
       filter = ->(children, _context, max_id: nil) { max_id ? children.where(id: ..max_id) : children }
