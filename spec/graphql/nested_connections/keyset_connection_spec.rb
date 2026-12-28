@@ -67,6 +67,36 @@ RSpec.describe GraphQL::NestedConnections::KeysetConnection do
     %i[asc desc].each do |direction|
       weight = Tag.arel_table[:weight].public_send(direction)
       [weight, weight.nulls_first, weight.nulls_last].each { |order| expect_pages_of(Tag.order(order, :id)) }
+      expect_pages_of(Tag.order(name: direction, weight: direction, id: direction))
+    end
+    texts = ENV["DB"] == "mysql" ? [] : ["weight ASC NULLS FIRST, id", "weight desc nulls last, id"]
+    texts.each { |text| expect_pages_of(Tag.order(Arel.sql(text))) }
+  end
+
+  it "reads one row more than the page, however many queries the page takes" do
+    split_at_random(1)
+    weights = [1, 1, 1, 2, 2, 2, nil, nil, nil]
+    weights.each { |weight| Tag.create!(name: "t", weight: weight) }
+    context = GraphQL::Query.new(schema, "{ __typename }").context
+    order = Tag.order(weight: :asc, id: :desc)
+    connect = ->(**page) { described_class.new(order, context: context, max_page_size: 50, **page) }
+    order.first(4).each do |tag|
+      loaded = 0
+      count = ->(*, payload) { loaded += payload[:record_count] }
+      ActiveSupport::Notifications.subscribed(count, "instantiation.active_record") do
+        connect.call(first: 4, after: connect.call.cursor_for(tag)).nodes
+      end
+      expect(loaded).to eq(5)
+    end
+  end
+
+  it "does not look for NULL in a column that cannot have it" do
+    context = GraphQL::Query.new(schema, "{ __typename }").context
+    %i[asc desc].each do |direction|
+      order = Comment.order(id: direction)
+      connect = ->(**page) { described_class.new(order, context: context, max_page_size: 3, **page) }
+      after = connect.call.cursor_for(order.first)
+      expect(capture_sql { connect.call(after: after).nodes }).to contain_exactly(match(/\A(?!.*NULL)/))
     end
   end
 

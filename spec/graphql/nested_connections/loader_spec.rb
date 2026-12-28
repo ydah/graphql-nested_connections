@@ -61,6 +61,11 @@ RSpec.describe GraphQL::NestedConnections::Loader do
     end
     bodies = load(parents).map { |connection| connection.nodes.map(&:body) }
     expect(bodies).to eq([["a"], *([[]] * 499), ["b"]])
+    expect { load(parents.first(500)) }.to make_sql_queries(1)
+    counted = { page: false, total_count: true }
+    expect { load(parents, **counted) }.to make_sql_queries(1) # in no UNION ALL
+    capped = schema_with(max_count: 3).query.fields["posts"].type.unwrap.nested_connection_configs[:comments][nil]
+    expect(load(parents, config: capped, **counted).map(&:total_count)).to eq([1, *([0] * 499), 1])
   end
 
   it "counts lazily, once for the whole batch, when totalCount was not selected" do
@@ -117,8 +122,28 @@ RSpec.describe GraphQL::NestedConnections::Loader do
     callback = ->(*, payload) { events << payload }
     ActiveSupport::Notifications.subscribed(callback, GraphQL::NestedConnections::EVENT) do
       load(posts, total_count: true)
+      load(posts, page: false, total_count: true)
     end
-    expect(events).to eq([{ field: "Post.comments", parents: 3, rows: 4, strategy: STRATEGIES.last,
-                            count_query: true }])
+    event = { field: "Post.comments", parents: 3, strategy: STRATEGIES.last, count_query: true }
+    expect(events).to eq([{ **event, rows: 4 }, { **event, rows: 0 }])
+  end
+
+  it "names its queries in the log as Active Record does" do
+    names = []
+    callback = ->(*, payload) { names << payload[:name] unless %w[SCHEMA TRANSACTION].include?(payload[:name]) }
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { load(posts, total_count: true) }
+    expect(names).to eq(["Comment Load", "Comment Count"])
+  end
+
+  it "asks the database for the indexes once" do
+    config = schema_with.query.fields["posts"].type.unwrap.nested_connection_configs[:comments][nil]
+    asked = 0
+    callback = ->(*, payload) { asked += 1 if payload[:name] == "SCHEMA" }
+    after = load(posts.first(1), config: config).first.end_cursor
+    load(posts.first(1), config: config, after: after)
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      load(posts.first(1), config: config, after: after)
+    end
+    expect(asked).to eq(0)
   end
 end

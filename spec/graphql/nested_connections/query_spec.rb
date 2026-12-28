@@ -80,6 +80,18 @@ RSpec.describe GraphQL::NestedConnections::Query do
     end
   end
 
+  it "reads a page with several values of the first column in one query on PostgreSQL" do
+    skip "the others do not find (a, b) > (x, y) in an index" unless STRATEGIES.include?(:lateral)
+    Tag.connection.add_index(:tags, %i[weight id])
+    Tag.connection.schema_cache.clear_data_source_cache!("tags")
+    tags = [1, 1, 2, 2].map { |weight| Tag.create!(name: "t", weight: weight) }
+    connect = lambda do |**page|
+      GraphQL::NestedConnections::KeysetConnection.new(Tag.order(:weight), context: context, max_page_size: 5, **page)
+    end
+    after = connect.call.cursor_for(tags.first)
+    expect { expect(connect.call(first: 2, after: after).nodes).to eq(tags[1, 2]) }.to make_sql_queries(1)
+  end
+
   it "sorts the children once for a page after a cursor when no index has the order" do
     order = { rank: :asc, score: :desc }
     post = Post.create!

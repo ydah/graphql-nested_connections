@@ -23,7 +23,8 @@ RSpec.describe "max_count:" do
       expect(counts(schema)).to eq([1, 2, 3, 3])
       sql = count_sql(schema)
       expect(sql.size).to eq(4) # two on each runtime
-      expect(sql).to all(match(/LIMIT 3/)) unless strategy == :window
+      expect(sql.grep(/LIMIT 3/).size).to eq(strategy == :window ? 0 : 4)
+      expect(sql.grep(/LATERAL/).size).to eq(strategy == :lateral ? 4 : 0)
     end
   end
 
