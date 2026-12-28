@@ -13,21 +13,21 @@ jobs:
         db: [sqlite3, postgresql, mysql]
     services:
       postgres:
-        image: postgres:16
+        image: ${{ matrix.db == 'postgresql' && 'postgres:16' || '' }}
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: nested_connections_test
         ports: ["5432:5432"]
         options: >-
-          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+          --health-cmd "pg_isready -h 127.0.0.1" --health-interval 1s --health-timeout 5s --health-retries 50
       mysql:
-        image: mysql:8.4
+        image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
         env:
           MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
           MYSQL_DATABASE: nested_connections_test
         ports: ["3306:3306"]
         options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 10s --health-timeout 5s --health-retries 10
+          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 1s --health-timeout 5s --health-retries 100
     env:
       BUNDLE_GEMFILE: gemfiles/activerecord_${{ matrix.activerecord }}.gemfile
       DB: ${{ matrix.db }}
@@ -42,7 +42,8 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
-      - run: bundle exec rspec
+      - name: Run the specs in four parts at the same time
+        run: seq 4 | xargs -P 4 -I{} env PART={}/4 bundle exec rspec --format progress
   oldest:
     runs-on: ubuntu-latest
     name: Oldest allowed dependencies
@@ -56,7 +57,8 @@ jobs:
         with:
           ruby-version: "3.3"
           bundler-cache: true
-      - run: bundle exec rspec
+      - name: Run the specs in four parts at the same time
+        run: seq 4 | xargs -P 4 -I{} env PART={}/4 bundle exec rspec --format progress
   lint:
     runs-on: ubuntu-latest
     steps:
