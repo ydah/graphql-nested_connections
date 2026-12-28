@@ -95,8 +95,9 @@ RSpec.describe GraphQL::NestedConnections::KeysetConnection do
     %i[asc desc].each do |direction|
       order = Comment.order(id: direction)
       connect = ->(**page) { described_class.new(order, context: context, max_page_size: 3, **page) }
-      after = connect.call.cursor_for(order.first)
-      expect(capture_sql { connect.call(after: after).nodes }).to contain_exactly(match(/\A(?!.*NULL)/))
+      after = connect.call.cursor_for(order.last(2).first)
+      sql = capture_sql { expect(connect.call(after: after).nodes.size).to eq(1) }
+      expect(sql).to contain_exactly(match(/\A(?!.*NULL)/))
     end
   end
 
