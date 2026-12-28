@@ -22,8 +22,12 @@ RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
         ^^^^^ #{message}
         field :views, null: false do
         ^^^^^ #{message}
+          description "Who saw it"
           type Types::ViewType.connection_type
           argument :query, String
+        end
+        field :shares, Types::ShareType.connection_type do
+        ^^^^^ #{message}
         end
       end
     RUBY
@@ -41,6 +45,21 @@ RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
 
         def load_replies
           Reply.where(post_id: object.id)
+        end
+      end
+    RUBY
+  end
+
+  it "flags a field that a batched method of the same name does not resolve" do
+    expect_offense(<<~RUBY)
+      class PostType < BaseObject
+        field :comments, Types::CommentType.connection_type, method: :all_comments
+        ^^^^^ #{message}
+        def comments = dataload(Sources::Comments, object.id)
+
+        class Draft < BaseObject
+          field :comments, Types::CommentType.connection_type
+          ^^^^^ #{message}
         end
       end
     RUBY
@@ -80,6 +99,15 @@ RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
 
         def posts = Post.all
       end
+
+      PageType = Class.new(BaseObject) do
+        with_options null: false do
+          field :votes, Types::VoteType.connection_type
+        end
+        def votes = dataload_association(:votes)
+      end
+
+      form.field :comments, Types::CommentType.connection_type
     RUBY
   end
 end
