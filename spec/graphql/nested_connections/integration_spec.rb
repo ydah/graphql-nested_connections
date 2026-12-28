@@ -232,6 +232,16 @@ RSpec.describe "nested connections on both runtimes" do
     expect(all["totalCount"]).to eq(3)
   end
 
+  it "applies the node type's scope_items to the children of top_n and top_one" do
+    post = create_post(2, title: "ok")
+    Comment.create!(post: post, body: "spam", spam: true, created_at: TestData::BASE_TIME + 60)
+    query = "{ posts { latestComments { body } latestComment { body } } }"
+    expect([true, false].map { |hide| run_both(query, context: { hide_spam: hide })["data"]["posts"].first })
+      .to eq([%w[ok-c1 ok-c0], %w[spam ok-c1]].map do |bodies|
+        { "latestComments" => bodies.map { |body| { "body" => body } }, "latestComment" => { "body" => bodies.first } }
+      end)
+  end
+
   it "rejects a cursor at every other parent and pages the one it belongs to" do
     create_post(3, title: "a")
     create_post(3, title: "b")
