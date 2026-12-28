@@ -61,6 +61,18 @@ RSpec.describe GraphQL::NestedConnections::CursorCodec do
     end
   end
 
+  it "takes an infinite number or NaN only from a cursor of a database that has it" do
+    toys = schema_with(:toys, Types::RecordConnection, parent: Animal, order: { weight: :asc })
+    by_weight = toys.query.fields["posts"].type.unwrap.nested_connection_configs[:toys][nil].target(Animal)
+    taken = %w[Infinity -Infinity NaN].select do |value|
+      codec.decode(context, encode_raw(["nc1", 1, { "float" => value }, 1]), by_weight)
+    rescue GraphQL::ExecutionError
+      nil
+    end
+    expect(taken).to eq({ "sqlite3" => %w[Infinity -Infinity], "postgresql" => %w[Infinity -Infinity NaN] }
+      .fetch(ENV.fetch("DB", "sqlite3"), []))
+  end
+
   it "rejects a string with a NUL character, which PostgreSQL does not take" do
     by_body = schema_with(order: { body: :asc }).query.fields["posts"].type.unwrap
                                                 .nested_connection_configs[:comments][nil].target(Post)
