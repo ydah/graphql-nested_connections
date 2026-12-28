@@ -92,6 +92,20 @@ RSpec.describe GraphQL::NestedConnections::Query do
     expect { expect(connect.call(first: 2, after: after).nodes).to eq(tags[1, 2]) }.to make_sql_queries(1)
   end
 
+  it "stops reading the children of a parent after the page, also through another table, on PostgreSQL" do
+    skip "SQLite and MySQL choose another plan for few children" unless STRATEGIES.include?(:lateral)
+    Tag.connection.add_index(:tags, %i[weight id])
+    Tag.connection.schema_cache.clear_data_source_cache!("tags")
+    Tag.insert_all(Array.new(2000) { |i| { name: "t", weight: i % 40 } })
+    post = Post.create!
+    Tagging.insert_all(Tag.order(:weight, :id).ids.map { |id| { post_id: post.id, tag_id: id } })
+    %w[tags taggings].each { |table| Tag.connection.execute("ANALYZE #{table}") }
+    schema = schema_with(:tags, Types::RecordConnection, order: { weight: :asc }, strategy: :union, max_page_size: 3)
+    sql = capture_sql { schema.execute("{ posts { tags { nodes { id } } } }") }.last
+    plan = Tag.connection.select_values("EXPLAIN (ANALYZE) #{sql}").join("\n")
+    expect(plan.scan(/actual.* rows=(\d+)/).flatten.map(&:to_i).max).to be < 100
+  end
+
   it "sorts the children once for a page after a cursor when no index has the order" do
     order = { rank: :asc, score: :desc }
     post = Post.create!
@@ -122,5 +136,6 @@ RSpec.describe GraphQL::NestedConnections::Query do
     sql = capture_sql { expect(tags.call(after: first["pageInfo"]["endCursor"])["nodes"].size).to eq(2) }.last
     plan = Tag.connection.select_all("EXPLAIN QUERY PLAN #{sql}").pluck("detail")
     expect(plan.grep(/(SEARCH|SCAN) taggings/).size).to eq(1)
+    expect(plan.grep(/DISTINCT/)).to be_empty # which IN does not need
   end
 end
