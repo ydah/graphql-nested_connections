@@ -28,7 +28,10 @@ RSpec.describe "Column types of the order" do
       "interval" => "'1 day' | '24 hours' | '1 mon'",
       "uuid" => "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' | '00000000-0000-0000-0000-000000000000'",
       "inet" => "'10.0.0.1' | '10.0.0.0/8' | '::1'",
-      "bit(3)" => "B'101' | B'001'"
+      "bit(3)" => "B'101' | B'001'",
+      "macaddr" => "'08:00:2b:01:02:03' | '00:00:00:00:00:01'",
+      "typed_mood" => "'sad' | 'ok' | 'happy' | 'Not sure'",
+      "typed_score" => "3 | 20 | 100"
     },
     "mysql" => {
       "tinyint" => "-3 | 5 | 7",
@@ -56,6 +59,15 @@ RSpec.describe "Column types of the order" do
   names = [*types.keys, *refused].each_with_index.to_h { |type, i| [type, "c#{i}"] }
 
   before(:context) do
+    if ENV["DB"] == "postgresql"
+      ActiveRecord::Base.lease_connection.execute(<<~SQL)
+        DROP TABLE IF EXISTS typed_rows;
+        DROP TYPE IF EXISTS typed_mood;
+        DROP DOMAIN IF EXISTS typed_score;
+        CREATE TYPE typed_mood AS ENUM ('sad', 'ok', 'happy', 'Not sure');
+        CREATE DOMAIN typed_score AS integer CHECK (VALUE > 0);
+      SQL
+    end
     ActiveRecord::Base.lease_connection.create_table(:typed_rows, force: true) do |t|
       t.bigint :post_id, null: false
       names.each { |type, name| t.column name, "#{type} NULL" }
