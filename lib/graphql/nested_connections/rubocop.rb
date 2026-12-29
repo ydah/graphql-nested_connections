@@ -34,8 +34,11 @@ module RuboCop
         # @!method reads_object?(node)
         def_node_search :reads_object?, "(call {(send nil? :object) (ivar :@object)} !:[] ...)"
 
+        # With GraphQL::Dataloader, graphql-batch or batch-loader.
         # @!method batched?(node)
-        def_node_search :batched?, "{(send _ /\\Adataload/ ...) (send _ {:load :load_many} _ ...)}"
+        def_node_search :batched?, <<~PATTERN
+          {(send _ /\\Adataload/ ...) (send _ {:load :load_many} _ ...) (send (send _ :for _) :batch ...)}
+        PATTERN
 
         def on_send(node)
           name, type = *node.arguments

@@ -65,6 +65,16 @@ RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
     RUBY
   end
 
+  it "flags a batch that is not one of a loader" do
+    expect_offense(<<~RUBY)
+      class PostType < BaseObject
+        field :comments, Types::CommentType.connection_type
+        ^^^^^ #{message}
+        def comments = object.comments.batch(20)
+      end
+    RUBY
+  end
+
   it "accepts fields that are batched, resolved elsewhere or not connections" do
     expect_no_offenses(<<~RUBY)
       class PostType < BaseObject
@@ -92,6 +102,15 @@ RSpec.describe RuboCop::Cop::NestedConnections::UnbatchedConnection, :config do
         def votes = dataload_association(:votes)
 
         field :views, Types::ViewType.connection_type, resolver_method: RESOLVER
+
+        field :drafts, Types::PostType.connection_type
+        def drafts
+          return unless object.author?
+
+          BatchLoader::GraphQL.for(object.id).batch(default_value: []) do |ids, loader|
+            Post.draft.where(author_id: ids).group_by(&:author_id).each { |id, posts| loader.call(id, posts) }
+          end
+        end
       end
 
       class QueryType < BaseObject

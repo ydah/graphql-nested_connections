@@ -19,7 +19,7 @@
 - Scopes of a `has_many :through` with conditions on the through table, such as `where(taggings: { hidden: false })`
 - `has_many :through` (including `source_type:`) and polymorphic `has_many ... as:` associations
 - Composite primary and foreign keys
-- `NestedConnections/UnbatchedConnection`, a RuboCop cop that finds connection fields that run a query for every parent
+- `NestedConnections/UnbatchedConnection`, a RuboCop cop that finds connection fields that run a query for every parent. It accepts fields that load through `GraphQL::Dataloader`, graphql-batch or batch-loader
 - `strategy:`, with `:lateral` (PostgreSQL) and `:union` running one `LIMIT` per parent. The default, `:auto`, uses them when an index starts with the foreign key
 
 ### Changed
